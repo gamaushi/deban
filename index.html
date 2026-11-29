@@ -180,6 +180,14 @@ textarea.memo::placeholder, #rev::placeholder { color: #BBB; }
 .stepper { display: flex; align-items: center; }
 .stepper button { border: 0; background: none; color: var(--blue); font-size: 18px; width: 40px; height: 40px; }
 .stepper .v { font-weight: 700; font-size: 16px; min-width: 9em; text-align: center; }
+/* 標準報酬月額の登録：年月の文字はタップで年と月の一覧を開く */
+.stepper button.v.ympick { width: auto; height: auto; color: #222; padding: 6px 8px; white-space: nowrap; min-width: 0; border: 1px solid #B8C4D0; border-radius: 8px; background: #F4F7FA; }
+.stepper button.v.ympick::after { content: ' ▼'; font-size: 12px; color: var(--blue); }
+.pyq { display: flex; gap: 6px; margin: 2px 0 4px; }
+.pyq button { flex: 1; min-width: 0; border: 1px solid #B8C4D0; border-radius: 16px; background: #fff; color: var(--blue); font-size: 13px; padding: 6px 0; white-space: nowrap; }
+.pyq button.on { background: var(--blue); color: #fff; border-color: var(--blue); font-weight: 700; }
+.pympanel { border: 1px solid #D5DEE7; border-radius: 10px; padding: 6px 8px 8px; margin: 4px 0; background: #FAFCFE; }
+.pympanel .mgrid button { font-size: 16px; padding: 8px 0; }
 .radio { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; }
 .radio input { width: 20px; height: 20px; accent-color: var(--blue); }
 .tg { appearance: none; -webkit-appearance: none; width: 51px; height: 31px; border-radius: 16px; background: #CCC; position: relative; flex: none; transition: background .2s; margin: 0; }

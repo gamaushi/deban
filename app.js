@@ -662,7 +662,12 @@ function pensionDialog(initialFrom) {
   openDialog({
     title: '標準報酬月額の登録',
     body: `<div style="font-size:14px;color:#555">何月分の給料から使う値ですか</div>
-      <div class="stepper" style="justify-content:space-between"><button id="pf">◀</button><span class="v" id="fv"></span><button id="nf">▶</button></div>
+      <div class="stepper" style="justify-content:space-between"><button id="pf">◀</button><button class="v ympick" id="fv"></button><button id="nf">▶</button></div>
+      <div class="pyq" id="pyq"></div>
+      <div class="pympanel" id="pymp" hidden>
+        <div class="hrow" style="justify-content:space-between"><button class="btn ghost" id="ppy">◀</button><span id="pyv" style="font-weight:700"></span><button class="btn ghost" id="pny">▶</button></div>
+        <div class="mgrid" id="pmg"></div>
+      </div>
       <div class="sub" style="font-size:12px">※ 毎年9月に見直され、10月分の給料から変わります</div>
       <label class="frow" style="min-height:36px"><input type="radio" name="pm" value="0" class="radio-i"> 給与明細の「厚生年金」の額を入れる</label>
       <label class="frow" style="min-height:36px"><input type="radio" name="pm" value="1" class="radio-i"> 標準報酬月額を直接入れる</label>
@@ -691,8 +696,30 @@ function pensionDialog(initialFrom) {
         } else res.innerHTML = value > 0 ? '<div style="font-size:13px;color:red">金額が正しくありません</div>' : '';
         sv.disabled = hyoujyun == null;
       };
-      ov.querySelector('#pf').onclick = () => { from--; calc(); };
-      ov.querySelector('#nf').onclick = () => { from++; calc(); };
+      ov.querySelector('#pf').onclick = () => { from--; calc(); drawYm(); };
+      ov.querySelector('#nf').onclick = () => { from++; calc(); drawYm(); };
+      // 年月を早く選べるように：①よく使う「10月分」のボタン ②年月の文字をタップすると年と月の一覧が開く
+      const qy = ymY(Pension.latestChangeMonth(ymNow()));
+      const quick = [qy, qy - 1, qy - 2].map(y => YM(y, Pension.CHANGE_MONTH));
+      const drawQuick = () => {
+        ov.querySelector('#pyq').innerHTML = quick.map(ym => `<button data-q="${ym}" class="${ym === from ? 'on' : ''}">${ymY(ym)}年10月</button>`).join('');
+      };
+      let pyear = ymY(from);
+      const pnl = ov.querySelector('#pymp');
+      const drawYm = () => {
+        drawQuick();
+        if (pnl.hidden) return;
+        ov.querySelector('#pyv').textContent = `${pyear}年`;
+        let h = '';
+        for (let m = 1; m <= 12; m++) { const ym = YM(pyear, m); h += `<button data-ym="${ym}" class="${ym === from ? 'cur' : ''}">${m}月</button>`; }
+        ov.querySelector('#pmg').innerHTML = h;
+      };
+      ov.querySelector('#pyq').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; from = Number(b.dataset.q); pnl.hidden = true; calc(); drawYm(); });
+      ov.querySelector('#fv').onclick = () => { pnl.hidden = !pnl.hidden; pyear = ymY(from); drawYm(); };
+      ov.querySelector('#ppy').onclick = () => { pyear--; drawYm(); };
+      ov.querySelector('#pny').onclick = () => { pyear++; drawYm(); };
+      ov.querySelector('#pmg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; from = Number(b.dataset.ym); pnl.hidden = true; calc(); drawYm(); });
+      drawQuick();
       ov.querySelectorAll('input[name=pm]').forEach(r => r.addEventListener('change', () => { direct = r.value === '1'; inp.value = ''; calc(); }));
       inp.addEventListener('input', () => { inp.value = inp.value.replace(/\D/g, '').slice(0, 7); calc(); });
       sv.addEventListener('click', () => {
