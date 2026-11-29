@@ -1,6 +1,6 @@
 // オフラインでも開けるようにする（画面のファイルだけ保存。天気はネットから）
 // 更新したら VERSION を変えると、次に開いたときに新しいファイルへ入れ替わります
-// app.js の APP_VERSION（設定画面に出す版）も同じ番号にそろえること
+// app.js の APP_VERSION（設定画面に出す版）と index.html の script の ?v= も同じ番号にそろえること
 const VERSION = 'deban-v42';
 const FILES = ['./', 'index.html', 'logic.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES))); self.skipWaiting(); });
