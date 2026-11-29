@@ -661,7 +661,7 @@ function dayDialog(d) {
 function pensionLabel(e) {
   const since = ymY(e.from) <= 2000 ? '以前から' : `${ymJp(e.from)}分〜`;
   const src = e.premium != null ? `厚生年金 ${yen(e.premium)}円 → ` : '';
-  return `${since}　${src}標準報酬 ${yen(e.hyoujyun)}円`;
+  return `${since}　${src}標準報酬月額 ${yen(e.hyoujyun)}円`;
 }
 // 設定画面の一覧用：1行目に「いつから」と変更・削除ボタン、2行目に金額（画面の幅いっぱいを使う）。金額は区切りの途中で折り返さない
 function pensionRowHtml(e, buttons) {
@@ -669,7 +669,7 @@ function pensionRowHtml(e, buttons) {
   // 標準報酬月額を直接入れた行も、厚生年金の額（標準報酬 × 9.15%）を出す
   const prem = e.premium != null ? e.premium : Pension.premiumOf(e.hyoujyun);
   const src = `<span class="nw">厚生年金 ${yen(prem)}円</span>　`;
-  return `<div class="pen-top"><span class="pen-since">${esc(since)}</span>${buttons}</div><div class="pen-amt">${src}<span class="nw">標準報酬 ${yen(e.hyoujyun)}円</span></div>`;
+  return `<div class="pen-top"><span class="pen-since">${esc(since)}</span>${buttons}</div><div class="pen-amt">${src}<span class="nw">標準報酬月額 ${yen(e.hyoujyun)}円</span></div>`;
 }
 function savePension(e) {
   updateSettings(s => Object.assign(s, { pensionHistory: s.pensionHistory.filter(x => x.from !== e.from).concat([e]).sort((a, b) => a.from - b.from) }));
