@@ -11,10 +11,12 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  // このアプリのファイルだけ扱う（同じリポジトリの nokin/ などには手を出さない）
+  // このアプリのファイルは保存して電波がなくても開けるようにする
   const base = new URL('./', location.href).pathname;
   const rel = url.pathname.startsWith(base) ? url.pathname.slice(base.length) : null;
-  if (rel === null || (rel !== '' && !FILES.includes(rel))) return;
+  if (rel === null) return;
+  // 試験版（beta/）や納金電卓（nokin/）など、保存しないファイルも、ブラウザの古い控えを使わずサーバーに確認する
+  if (rel !== '' && !FILES.includes(rel)) { e.respondWith(fetch(e.request, { cache: 'no-cache' }).catch(() => fetch(e.request))); return; }
   e.respondWith(
     // ブラウザに残っている古いファイルを使わず、必ずサーバーに新しい版があるか確認する
     fetch(e.request, { cache: 'no-cache' }).then(r => {

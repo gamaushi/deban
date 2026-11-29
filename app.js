@@ -99,6 +99,16 @@ function confirmDialog(title, msg, okLabel, onOk) {
   openDialog({ title: esc(title), body: `<div>${esc(msg)}</div>`, buttons: [{ label: 'やめる' }, { label: okLabel, cls: '', onClick: () => { onOk(); } }] });
 }
 
+// ===== 最新の版に強制的に入れ替える（ブラウザが古いファイルを使い続けるとき用） =====
+// オフライン用の仕組み（Service Worker）と保存ファイルを消し、URLに印を付けて読み込み直す。データ（localStorage）は消さない
+async function forceUpdate() {
+  try {
+    if ('serviceWorker' in navigator) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+    if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
+  } catch (e) { /* 消せなくても読み込み直しは行う */ }
+  location.replace(location.pathname + '?r=' + Date.now());
+}
+
 // ===== 天気（Open-Meteo。予報8時間キャッシュ＋過去の実況） =====
 const Weather = {
   LAT: 35.670738, LON: 139.771963,       // 中央区役所付近
@@ -929,7 +939,7 @@ function renderSetting() {
   }
   const hist = data.settings.pensionHistory.slice().sort((a, b) => b.from - a.from);
   const standalone = window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-  v.innerHTML = `<div class="vbar"><button class="back" aria-label="戻る">←</button>設定<span class="appver">${APP_VERSION}</span></div>
+  v.innerHTML = `<div class="vbar"><button class="back" aria-label="戻る">←</button>設定<button class="appver" id="appver" aria-label="最新の版を読み込み直す">${APP_VERSION} ↻</button></div>
   <div class="vbody">
     <div class="card" style="background:#F0FFF0"><h2>📅 入社年月日</h2>
       <div class="big">${hire ? jpDate(hire) : '未設定'}</div>
@@ -980,6 +990,7 @@ function renderSetting() {
     </ul></div>
   </div>`;
   v.querySelector('.back').onclick = back;
+  v.querySelector('#appver').onclick = () => confirmDialog('最新の版を読み込み直しますか？', 'ブラウザに残っている古い画面のファイルを消して、サーバーから読み込み直します。入力したデータは消えません。', '読み込み直す', forceUpdate);
   v.querySelector('#hire').addEventListener('change', e => { const d = parseDate(e.target.value); if (d) { update(Object.assign({}, data, { hireDate: d })); renderSetting(); } });
   const hc = v.querySelector('#hireClr'); if (hc) hc.onclick = () => { update(Object.assign({}, data, { hireDate: null })); renderSetting(); };
   v.querySelector('#penAdd').onclick = () => pensionDialog(Pension.latestChangeMonth(ymNow()));
@@ -1369,6 +1380,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 (function start() {
   Weather.loadCached();
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  if (/[?&]r=\d+/.test(location.search)) history.replaceState(null, '', location.pathname);   // 読み込み直し用の印を消す
   fillDailyNightDefaults();
   renderHeader();
   buildRange(curYm);
