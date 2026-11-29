@@ -663,11 +663,13 @@ function pensionLabel(e) {
   const src = e.premium != null ? `厚生年金 ${yen(e.premium)}円 → ` : '';
   return `${since}　${src}標準報酬 ${yen(e.hyoujyun)}円`;
 }
-// 設定画面の一覧用：1行目に「いつから」、2行目に金額。金額は区切りの途中で折り返さない
-function pensionRowHtml(e) {
+// 設定画面の一覧用：1行目に「いつから」と変更・削除ボタン、2行目に金額（画面の幅いっぱいを使う）。金額は区切りの途中で折り返さない
+function pensionRowHtml(e, buttons) {
   const since = ymY(e.from) <= 2000 ? '以前から' : `${ymJp(e.from)}分〜`;
-  const src = e.premium != null ? `<span class="nw">厚生年金 ${yen(e.premium)}円 →</span> ` : '';
-  return `<span class="pen-since">${esc(since)}</span><span class="pen-amt">${src}<span class="nw">標準報酬 ${yen(e.hyoujyun)}円</span></span>`;
+  // 標準報酬月額を直接入れた行も、厚生年金の額（標準報酬 × 9.15%）を計算して出す
+  const src = e.premium != null ? `<span class="nw">厚生年金 ${yen(e.premium)}円 →</span> `
+    : `<span class="nw">厚生年金 ${yen(Pension.premiumOf(e.hyoujyun))}円<small class="calc">（計算）</small> →</span> `;
+  return `<div class="pen-top"><span class="pen-since">${esc(since)}</span>${buttons}</div><div class="pen-amt">${src}<span class="nw">標準報酬 ${yen(e.hyoujyun)}円</span></div>`;
 }
 function savePension(e) {
   updateSettings(s => Object.assign(s, { pensionHistory: s.pensionHistory.filter(x => x.from !== e.from).concat([e]).sort((a, b) => a.from - b.from) }));
@@ -950,7 +952,7 @@ function renderSetting() {
     <div class="card" style="background:#FFFDF5"><h2>💴 標準報酬月額（有給手当の計算に使用）</h2>
       <div style="font-size:13px;color:#555">毎年9月に見直され、10月分の給料から変わります。給与明細の「厚生年金」の額を、変わった月ごとに登録してください。過去の月の給料は、その当時の値で計算されます。</div>
       ${hist.length ? '' : '<div style="color:gray">未登録</div>'}
-      ${hist.map(e => `<div class="hrow pen-row"><span class="pen-l">${pensionRowHtml(e)}</span><span class="pen-b"><button class="btn ghost" data-pe="${e.from}">変更</button><button class="btn ghost danger" data-pd="${e.from}">削除</button></span></div>`).join('')}
+      ${hist.map(e => `<div class="pen-row">${pensionRowHtml(e, `<span class="pen-b"><button class="btn ghost" data-pe="${e.from}">変更</button><button class="btn ghost danger" data-pd="${e.from}">削除</button></span>`)}</div>`).join('')}
       <div><button class="btn" id="penAdd">＋ 登録する</button></div>
     </div>
     <div class="card" style="background:#F0F8FF"><h2>💾 データのバックアップと復元</h2>
