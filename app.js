@@ -5,6 +5,8 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
+// アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
+const APP_VERSION = 'v42（2026/11/30）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -921,7 +923,7 @@ function renderSetting() {
   }
   const hist = data.settings.pensionHistory.slice().sort((a, b) => b.from - a.from);
   const standalone = window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-  v.innerHTML = `<div class="vbar"><button class="back" aria-label="戻る">←</button>設定</div>
+  v.innerHTML = `<div class="vbar"><button class="back" aria-label="戻る">←</button>設定<span class="appver">${APP_VERSION}</span></div>
   <div class="vbody">
     <div class="card" style="background:#F0FFF0"><h2>📅 入社年月日</h2>
       <div class="big">${hire ? jpDate(hire) : '未設定'}</div>
