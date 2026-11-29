@@ -666,9 +666,9 @@ function pensionLabel(e) {
 // 設定画面の一覧用：1行目に「いつから」と変更・削除ボタン、2行目に金額（画面の幅いっぱいを使う）。金額は区切りの途中で折り返さない
 function pensionRowHtml(e, buttons) {
   const since = ymY(e.from) <= 2000 ? '以前から' : `${ymJp(e.from)}分〜`;
-  // 標準報酬月額を直接入れた行も、厚生年金の額（標準報酬 × 9.15%）を計算して出す
-  const src = e.premium != null ? `<span class="nw">厚生年金 ${yen(e.premium)}円 →</span> `
-    : `<span class="nw">厚生年金 ${yen(Pension.premiumOf(e.hyoujyun))}円<small class="calc">（計算）</small> →</span> `;
+  // 標準報酬月額を直接入れた行も、厚生年金の額（標準報酬 × 9.15%）を出す
+  const prem = e.premium != null ? e.premium : Pension.premiumOf(e.hyoujyun);
+  const src = `<span class="nw">厚生年金 ${yen(prem)}円</span>　`;
   return `<div class="pen-top"><span class="pen-since">${esc(since)}</span>${buttons}</div><div class="pen-amt">${src}<span class="nw">標準報酬 ${yen(e.hyoujyun)}円</span></div>`;
 }
 function savePension(e) {
