@@ -5,6 +5,8 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
+// アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
+const APP_VERSION = 'v42（2026/11/30）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -95,6 +97,16 @@ function showAlert(msg, pensionFrom) {
 }
 function confirmDialog(title, msg, okLabel, onOk) {
   openDialog({ title: esc(title), body: `<div>${esc(msg)}</div>`, buttons: [{ label: 'やめる' }, { label: okLabel, cls: '', onClick: () => { onOk(); } }] });
+}
+
+// ===== 最新の版に強制的に入れ替える（ブラウザが古いファイルを使い続けるとき用） =====
+// オフライン用の仕組み（Service Worker）と保存ファイルを消し、URLに印を付けて読み込み直す。データ（localStorage）は消さない
+async function forceUpdate() {
+  try {
+    if ('serviceWorker' in navigator) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+    if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
+  } catch (e) { /* 消せなくても読み込み直しは行う */ }
+  location.replace(location.pathname + '?r=' + Date.now());
 }
 
 // ===== 天気（Open-Meteo。予報8時間キャッシュ＋過去の実況） =====
@@ -649,7 +661,15 @@ function dayDialog(d) {
 function pensionLabel(e) {
   const since = ymY(e.from) <= 2000 ? '以前から' : `${ymJp(e.from)}分〜`;
   const src = e.premium != null ? `厚生年金 ${yen(e.premium)}円 → ` : '';
-  return `${since}　${src}標準報酬 ${yen(e.hyoujyun)}円`;
+  return `${since}　${src}標準報酬月額 ${yen(e.hyoujyun)}円`;
+}
+// 設定画面の一覧用：1行目に「いつから」と変更・削除ボタン、2行目に金額（画面の幅いっぱいを使う）。金額は区切りの途中で折り返さない
+function pensionRowHtml(e, buttons) {
+  const since = ymY(e.from) <= 2000 ? '以前から' : `${ymJp(e.from)}分〜`;
+  // 標準報酬月額を直接入れた行も、厚生年金の額（標準報酬 × 9.15%）を出す
+  const prem = e.premium != null ? e.premium : Pension.premiumOf(e.hyoujyun);
+  const src = `<span class="nw">厚生年金 ${yen(prem)}円</span>　`;
+  return `<div class="pen-top"><span class="pen-since">${esc(since)}</span>${buttons}</div><div class="pen-amt">${src}<span class="nw">標準報酬月額 ${yen(e.hyoujyun)}円</span></div>`;
 }
 function savePension(e) {
   updateSettings(s => Object.assign(s, { pensionHistory: s.pensionHistory.filter(x => x.from !== e.from).concat([e]).sort((a, b) => a.from - b.from) }));
@@ -921,7 +941,7 @@ function renderSetting() {
   }
   const hist = data.settings.pensionHistory.slice().sort((a, b) => b.from - a.from);
   const standalone = window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-  v.innerHTML = `<div class="vbar"><button class="back" aria-label="戻る">←</button>設定</div>
+  v.innerHTML = `<div class="vbar"><button class="back" aria-label="戻る">←</button>設定<button class="appver" id="appver" aria-label="最新の版を読み込み直す">${APP_VERSION} ↻</button></div>
   <div class="vbody">
     <div class="card" style="background:#F0FFF0"><h2>📅 入社年月日</h2>
       <div class="big">${hire ? jpDate(hire) : '未設定'}</div>
@@ -932,7 +952,7 @@ function renderSetting() {
     <div class="card" style="background:#FFFDF5"><h2>💴 標準報酬月額（有給手当の計算に使用）</h2>
       <div style="font-size:13px;color:#555">毎年9月に見直され、10月分の給料から変わります。給与明細の「厚生年金」の額を、変わった月ごとに登録してください。過去の月の給料は、その当時の値で計算されます。</div>
       ${hist.length ? '' : '<div style="color:gray">未登録</div>'}
-      ${hist.map(e => `<div class="hrow" style="justify-content:space-between"><span style="font-size:14px;flex:1;min-width:0">${esc(pensionLabel(e))}</span><span><button class="btn ghost" data-pe="${e.from}">変更</button><button class="btn ghost danger" data-pd="${e.from}">削除</button></span></div>`).join('')}
+      ${hist.map(e => `<div class="pen-row">${pensionRowHtml(e, `<span class="pen-b"><button class="btn ghost" data-pe="${e.from}">変更</button><button class="btn ghost danger" data-pd="${e.from}">削除</button></span>`)}</div>`).join('')}
       <div><button class="btn" id="penAdd">＋ 登録する</button></div>
     </div>
     <div class="card" style="background:#F0F8FF"><h2>💾 データのバックアップと復元</h2>
@@ -972,6 +992,7 @@ function renderSetting() {
     </ul></div>
   </div>`;
   v.querySelector('.back').onclick = back;
+  v.querySelector('#appver').onclick = () => confirmDialog('最新の版を読み込み直しますか？', 'ブラウザに残っている古い画面のファイルを消して、サーバーから読み込み直します。入力したデータは消えません。', '読み込み直す', forceUpdate);
   v.querySelector('#hire').addEventListener('change', e => { const d = parseDate(e.target.value); if (d) { update(Object.assign({}, data, { hireDate: d })); renderSetting(); } });
   const hc = v.querySelector('#hireClr'); if (hc) hc.onclick = () => { update(Object.assign({}, data, { hireDate: null })); renderSetting(); };
   v.querySelector('#penAdd').onclick = () => pensionDialog(Pension.latestChangeMonth(ymNow()));
@@ -1361,6 +1382,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 (function start() {
   Weather.loadCached();
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  if (/[?&]r=\d+/.test(location.search)) history.replaceState(null, '', location.pathname);   // 読み込み直し用の印を消す
   fillDailyNightDefaults();
   renderHeader();
   buildRange(curYm);
