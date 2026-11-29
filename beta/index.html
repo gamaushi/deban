@@ -150,6 +150,13 @@ textarea.memo::placeholder, #rev::placeholder { color: #BBB; }
 .view { min-height: 100vh; background: #F0F4F8; }
 .vbar { position: sticky; top: var(--safe-t); z-index: 20; display: flex; align-items: center; gap: 6px; background: var(--band); color: var(--band-ink);
   padding: 4px max(8px, var(--safe-r)) 4px max(4px, var(--safe-l)); min-height: 50px; font-size: 19px; font-weight: 700; }
+/* 標準報酬月額の一覧（設定画面） */
+.pen-row { justify-content: space-between; align-items: center; gap: 4px; padding: 4px 0; border-bottom: 1px solid #EEE6D6; }
+.pen-l { flex: 1; min-width: 0; font-size: 14px; line-height: 1.45; }
+.pen-since { display: block; font-weight: 700; }
+.pen-amt { display: block; }
+.pen-b { flex: none; white-space: nowrap; }
+.nw { white-space: nowrap; }
 .appver { margin-left: auto; font-size: 12px; font-weight: 400; opacity: .75; white-space: nowrap; }
 .back { border: 0; background: none; color: var(--band-ink); font-size: 24px; width: 44px; height: 44px; padding: 0; }
 .vbody { padding: 12px max(12px, var(--safe-r)) calc(28px + var(--safe-b)) max(12px, var(--safe-l)); display: flex; flex-direction: column; gap: 12px; max-width: 640px; margin: 0 auto; }
