@@ -950,7 +950,7 @@ function renderSetting() {
       <div style="font-size:13px;color:#666">※ 入社年月日を入れると、カレンダーの有給付与日に ㊒ が付き、有給残が計算されます。</div>
     </div>
     <div class="card" style="background:#FFFDF5"><h2>💴 標準報酬月額（有給手当の計算に使用）</h2>
-      <div style="font-size:13px;color:#555">毎年9月に見直され、10月分の給料から変わります。給与明細の「厚生年金」の額を、変わった月ごとに登録してください。過去の月の給料は、その当時の値で計算されます。<br>標準報酬月額の9.15%が厚生年金額になります。</div>
+      <div style="font-size:13px;color:#555">毎年9月に見直され、10月分の給料から変わります。給与明細の「厚生年金」の額を、変わった月ごとに登録してください。過去の月の給料は、その当時の値で計算されます。<b style="color:#D32F2F">標準報酬月額の9.15%が厚生年金額になります。</b></div>
       ${hist.length ? '' : '<div style="color:gray">未登録</div>'}
       ${hist.map(e => `<div class="pen-row">${pensionRowHtml(e, `<span class="pen-b"><button class="btn ghost" data-pe="${e.from}">変更</button><button class="btn ghost danger" data-pd="${e.from}">削除</button></span>`)}</div>`).join('')}
       <div><button class="btn" id="penAdd">＋ 登録する</button></div>
