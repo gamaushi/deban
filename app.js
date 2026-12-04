@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v44（2026/12/04）';
+const APP_VERSION = 'v45（2026/12/04）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -722,7 +722,7 @@ function dayDialog(d) {
     `<input id="rev" class="inp" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="done" placeholder="営収" aria-label="営収" value="${init.length <= Values.MAX_DIGITS ? esc(init) : ''}">` +
     `<button class="clr" id="clr" aria-label="入力を消す" ${init ? '' : 'hidden'}>✕</button></div><div class="errtxt" id="err"></div></div>` +
     `<div class="wbtns">${words.map(x => `<button data-w="${x}"${noPaid && x === '有給' ? ' disabled aria-label="有給（土日祝は取得できません）"' : ''}>${x}</button>`).join('')}</div>` +
-    `<div class="field kfield"><label for="kous">拘束</label><input id="kous" class="inp" type="text" autocomplete="off" placeholder="--:--" aria-label="拘束時間" value="${esc((data.kousoku || {})[d] || '')}"><span class="khint" id="khint"></span><span class="errtxt" id="kerr"></span></div>` +
+    `<div class="field kfield"><label for="kous">拘束時間</label><input id="kous" class="inp" type="text" autocomplete="off" placeholder="--:--" aria-label="拘束時間" value="${esc((data.kousoku || {})[d] || '')}"><span class="khint" id="khint"></span><span class="errtxt" id="kerr"></span></div>` +
     `<div class="field"><textarea id="memo" class="inp memo" rows="2" maxlength="300" placeholder="メモ" aria-label="メモ">${esc((data.memos || {})[d] || '')}</textarea></div>`;
   openDialog({
     title: `${dMonth(d)}月${dDay(d)}日（${WEEK[dow(d)]}）` + (hn ? `<div class="hn">${esc(hn)}</div>` : ''),
@@ -1417,7 +1417,7 @@ function confirmRevenueImport(rows) {
   }
   const body = (guessYm ? `<div style="background:#FFF4E5;border:1px solid #F0A03C;border-radius:8px;padding:8px;font-size:14px">⚠️ 読み取った日付は、すべて${ymJp(revenueYm)}分の期間外です。<b>${ymJp(guessYm)}分</b>のリストではありませんか？<div style="margin-top:6px"><button class="btn" id="rvRetry" style="background:#7B1FA2">${ymJp(guessYm)}分として取り込む</button></div></div>` : '') +
     `<div style="font-size:13px;color:#555">チェックした行を取り込みます。金額や拘束時間が違う時は直してから取り込んでください。</div>
-    <div style="overflow-x:auto"><table class="rt rvt"><tr><th></th><th>日付</th><th>売上</th><th>拘束</th><th style="font-size:12px">今の値</th></tr>
+    <div style="overflow-x:auto"><table class="rt rvt"><tr><th></th><th>日付</th><th>売上</th><th style="font-size:12px">拘束時間</th><th style="font-size:12px">今の値</th></tr>
     ${items.map((x, i) => `<tr${x.lock ? ' style="opacity:.5"' : ''}><td><input type="checkbox" data-i="${i}" ${x.on ? 'checked' : ''}${x.lock ? ' disabled' : ''}></td>
       <td style="white-space:nowrap;text-align:center">${dMonth(x.date)}/${dDay(x.date)}<br>(${WEEK[dow(x.date)]})${x.offDay && !x.out ? '<br><span style="font-size:11px;color:#C2670A">出番日以外</span>' : ''}</td>
       <td><input class="inp rvamt" data-i="${i}" inputmode="numeric" value="${x.amount === null ? '' : x.amount}" style="width:4.6em;text-align:right;padding:4px 3px"${x.lock ? ' disabled' : ''}></td>
