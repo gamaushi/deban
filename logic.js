@@ -612,10 +612,12 @@ const Kousoku = {
       if (d.length <= 2) { h = +d; mi = 0; } else { h = +d.slice(0, -2); mi = +d.slice(-2); }
     } else if ((m = x.match(/^(\d{1,2})[時.](\d{1,2})分?$/))) { h = +m[1]; mi = +m[2]; }
     else return null;
-    if (mi > 59 || h > 30 || h * 60 + mi === 0) return null;
+    if (mi > 59 || h > 48 || h * 60 + mi === 0) return null;   // 遠出で帰庫が遅れて24時間を超えることもあるので48時間まで
     return h * 60 + mi;
   },
   fmt: min => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`,
+  /** 1回分の表示：24時間以上は「1日1:30」のように日を付ける */
+  label: min => min >= 1440 ? `${Math.floor(min / 1440)}日${Kousoku.fmt(min % 1440)}` : Kousoku.fmt(min),
   /** 締め期間の集計：合計・回数・平均・最長・上限・1回の上限を超えた日 */
   summary(store, start, end, dailyNight) {
     const days = Object.keys(store).filter(d => d >= start && d <= end).sort();
