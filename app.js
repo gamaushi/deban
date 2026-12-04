@@ -1421,13 +1421,19 @@ function confirmRevenueImport(rows) {
     ${items.map((x, i) => `<tr${x.lock ? ' style="opacity:.5"' : ''}><td><input type="checkbox" data-i="${i}" ${x.on ? 'checked' : ''}${x.lock ? ' disabled' : ''}></td>
       <td style="white-space:nowrap;text-align:center">${dMonth(x.date)}/${dDay(x.date)}<br>(${WEEK[dow(x.date)]})${x.offDay && !x.out ? '<br><span style="font-size:11px;color:#C2670A">出番日以外</span>' : ''}</td>
       <td><input class="inp rvamt" data-i="${i}" inputmode="numeric" value="${x.amount === null ? '' : x.amount}" style="width:4.6em;text-align:right;padding:4px 3px"${x.lock ? ' disabled' : ''}></td>
-      <td><input class="inp rvkou" data-i="${i}" value="${x.kousoku == null ? '' : Kousoku.fmt(x.kousoku)}" placeholder="--:--" style="width:3.4em;text-align:right;padding:4px 3px"${x.lock ? ' disabled' : ''}></td>
+      <td><input class="inp rvkou" data-i="${i}" value="${x.kousoku == null ? '' : Kousoku.fmt(x.kousoku)}" placeholder="--:--" style="width:3.4em;text-align:right;padding:4px 3px"${x.lock ? ' disabled' : ''}><div class="rvknow" data-i="${i}" data-cur="${esc((data.kousoku || {})[x.date] || '')}"></div></td>
       <td style="white-space:nowrap">${esc(x.cur ? shortValue(x.cur) : '－')}<br><b style="font-size:12px;color:${stCol[x.st]}">${x.st}</b></td></tr>`).join('')}
     </table></div><div id="rvSum" style="font-weight:700"></div>` +
     (notListed.length ? `<div style="background:#FFF4E5;border:1px solid #F0A03C;border-radius:8px;padding:6px 8px;font-size:13px">⚠️ <b>リストにない日に営収が入っています</b><br>${notListed.map(d => `${dMonth(d)}/${dDay(d)}(${WEEK[dow(d)]}) ${yen(Values.revenue(store[d]))}円`).join('<br>')}<br><span style="color:#666">入れ間違いでないか、カレンダーで確認してください（ここでは消しません）。リストの写真に写っていない行がないかも確認してください。</span></div>` : '') +
     (items.some(x => x.offDay && !x.out) ? '<div style="font-size:12px;color:#666">※「出番日以外」は、出番日ではない日です。出番変更や公出で乗務した日なら、そのまま取り込んでください。</div>' : '') +
     (items.some(x => x.out) ? '<div style="font-size:12px;color:#666">※「期間外」の日付は、この期間の取り込みには入りません。</div>' : '');
   const sum = ov => {
+    // 拘束時間がもう入っていて、取り込む値と違う時だけ、欄の下に今の値を出す（気づかずに上書きしないように）
+    ov.querySelectorAll('.rvknow').forEach(el => {
+      const cur = el.dataset.cur, inp = ov.querySelector(`.rvkou[data-i="${el.dataset.i}"]`);
+      const nv = Kousoku.parse(inp.value), cv = Kousoku.parse(cur);
+      el.textContent = cv !== null && nv !== cv ? `今 ${Kousoku.fmt(cv)}` : '';
+    });
     let n = 0, t = 0;
     ov.querySelectorAll('input[type=checkbox]').forEach(c => {
       if (!c.checked) return; const v = parseInt(String(ov.querySelector(`.rvamt[data-i="${c.dataset.i}"]`).value).replace(/\D/g, ''), 10);
