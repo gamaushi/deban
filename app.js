@@ -301,9 +301,10 @@ function kousokuItems(s, p) {
   const dn = p === DAILY_NIGHT, ps = s.periodStart, pe = s.periodEnd, today = todayIso();
   const k = Kousoku.summary(data.kousoku || {}, ps, pe, dn);
   const it = (t, cls) => `<span class="${cls || ''}">${esc(t)}</span>`;
-  if (!k.count) return today >= ps && today <= pe ? [it('未入力（「営収取込」で拘束時間も一緒に読み取れます）', 'c-gray')] : null;
+  const klink = `（<button class="paidlink" data-kl="${s.ym}">拘束時間リスト</button>）`;
+  if (!k.count) return today >= ps && today <= pe ? [`<span class="c-gray">未入力（「営収取込」で一緒に読み取れます）</span>`, `<span>${klink}</span>`] : null;
   const F = Kousoku.fmt, out = [];
-  out.push(`<span><b>合計 ${F(k.total)}</b>／${F(k.limit)}</span>`);
+  out.push(`<span><b>合計 ${F(k.total)}</b>／${F(k.limit)}${klink}</span>`);
   if (k.total > k.limit) out.push(it(`⚠ 上限を${F(k.total - k.limit)}超えています`, 'c-alert b'));
   else out.push(it(`残り ${F(k.limit - k.total)}`));
   out.push(it(`平均 ${F(k.avg)}／回（${k.count}回）`));
@@ -395,6 +396,62 @@ function buildRange(center) {
 function sectionOf(ym) { return monthsEl.querySelector(`section[data-ym="${ym}"]`); }
 // ===== 有給取得のリスト（有給残をタップ）=====
 /** 有給の日を付与期間ごとにまとめて表示。日付を押すとカレンダーのその日へ移動する */
+/** 拘束時間リスト：締め期間の出番の日を並べ、拘束時間をその場で直して、まとめて保存する */
+function showKousokuList(ym) {
+  const p = pattern(), dn = p === DAILY_NIGHT, led = ledger(), today = todayIso();
+  const ps = Shift.periodStart(ym), pe = Shift.periodEnd(ym), ks = data.kousoku || {};
+  const limit = dn ? Kousoku.LIMIT_NIKKIN : Kousoku.LIMIT_KAKUJITSU, once = dn ? Kousoku.ONCE_NIKKIN : Kousoku.ONCE_KAKUJITSU;
+  const rows = [];
+  for (let d = ps; d <= pe; d = addDays(d, 1)) {
+    const v = led.displayValue(d), n = Values.norm(v);
+    const off = Values.isPaid(v) || Values.isAbsent(v) || n === '休' || n === '休み' || n === '公出消';
+    const sched = dn ? (dow(d) !== 0 && dow(d) !== 6 && !Holidays.isHoliday(d)) : Shift.isShiftDay(d, p);
+    const work = Values.isRevenue(v) || n === '出' || n === '出変';
+    if (!ks[d] && !work && !sched) continue;               // 出番でも拘束の記録もない日は出さない
+    const what = Values.isRevenue(v) ? `${yen(Values.revenue(v))}円` : (v ? shortValue(v) : (d > today ? '予定' : ''));
+    rows.push({ d, what, input: !!ks[d] || !off });
+  }
+  const F = Kousoku.fmt;
+  const body = `<div class="klhead" id="klSum"></div>
+    <div style="font-size:12px;color:#666">時刻をタップして直せます（「16:09」や「1609」）。消すと未入力になります。</div>
+    <div class="kllist">${rows.map((x, i) => `<div class="klrow${x.d === today ? ' td' : ''}">
+      <span class="kld">${dMonth(x.d)}/${dDay(x.d)}<small>(${WEEK[dow(x.d)]})</small></span>
+      <span class="klw">${esc(x.what)}</span>
+      ${x.input ? `<input class="inp klin" data-d="${x.d}" inputmode="decimal" autocomplete="off" placeholder="--:--" value="${esc(ks[x.d] || '')}">` : '<span class="kldash">―</span>'}
+      <span class="klnote" data-n="${x.d}"></span></div>`).join('') || '<div style="padding:10px 0;color:#666">この期間には出番の日がありません。</div>'}</div>`;
+  const recalc = ov => {
+    let total = 0, cnt = 0, bad = 0;
+    ov.querySelectorAll('.klin').forEach(el => {
+      const t = el.value.trim(), m = Kousoku.parse(t), note = ov.querySelector(`[data-n="${el.dataset.d}"]`);
+      el.classList.toggle('err', !!t && m === null);
+      note.textContent = ''; note.className = 'klnote';
+      if (!t) { note.textContent = el.dataset.d <= today ? '未入力' : ''; note.classList.add('gray'); return; }
+      if (m === null) { bad++; note.textContent = '形が違います'; note.classList.add('red'); return; }
+      total += m; cnt++;
+      if (m > once) { note.textContent = `⚠${once / 60}時間超え`; note.classList.add('red'); }
+    });
+    ov.querySelector('#klSum').innerHTML = `<b>合計 ${F(total)}</b>／${F(limit)}　` +
+      (total > limit ? `<b class="c-red">${F(total - limit)}超え</b>` : `残り ${F(limit - total)}`) + `　<span style="color:#666">${cnt}回</span>`;
+    return bad;
+  };
+  openDialog({
+    title: `${ymJp(ym)}分 拘束時間リスト<div class="klsub">${dMonth(ps)}/${dDay(ps)}〜${dMonth(pe)}/${dDay(pe)}</div>`, body,
+    onMount: ov => { recalc(ov); ov.addEventListener('input', () => recalc(ov)); },
+    buttons: [{ label: 'やめる' }, { label: '保存', cls: '', onClick: () => {
+      const ov = document.querySelector('.kllist').closest('.ov');
+      if (recalc(ov)) { toast('⚠️ 「形が違います」の行を直してください（「16:09」の形）'); return false; }
+      const nk = Object.assign({}, data.kousoku || {}); let ch = 0;
+      ov.querySelectorAll('.klin').forEach(el => {
+        const d = el.dataset.d, m = Kousoku.parse(el.value), nv = m === null ? undefined : F(m);
+        if (nv === nk[d]) return;
+        if (nv === undefined) delete nk[d]; else nk[d] = nv; ch++;
+      });
+      if (!ch) { toast('変更はありませんでした'); return; }
+      update(Object.assign({}, data, { kousoku: nk }));
+      toast(`✅ ${ch}日分の拘束時間を保存しました`);
+    } }]
+  });
+}
 function showPaidList(ym) {
   const L = ledger(), p = pattern(), hire = data.hireDate, today = todayIso();
   const entries = Object.keys(L.store).filter(d => Values.isPaid(L.store[d])).sort().reverse()
@@ -565,6 +622,8 @@ monthsEl.addEventListener('click', e => {
   if (e.target.closest('[data-home]')) { scrollToMonth(ymNow(), true); return; }
   const pl = e.target.closest('[data-paid]');
   if (pl) { showPaidList(+pl.dataset.paid); return; }
+  const kl = e.target.closest('[data-kl]');
+  if (kl) { showKousokuList(+kl.dataset.kl); return; }
   const rv = e.target.closest('[data-rv]');
   if (rv) { startRevenueImport(+rv.dataset.rv); return; }
   const sal = e.target.closest('[data-sal]');
