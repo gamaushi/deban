@@ -722,7 +722,7 @@ function dayDialog(d) {
     `<input id="rev" class="inp" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="done" placeholder="営収" aria-label="営収" value="${init.length <= Values.MAX_DIGITS ? esc(init) : ''}">` +
     `<button class="clr" id="clr" aria-label="入力を消す" ${init ? '' : 'hidden'}>✕</button></div><div class="errtxt" id="err"></div></div>` +
     `<div class="wbtns">${words.map(x => `<button data-w="${x}"${noPaid && x === '有給' ? ' disabled aria-label="有給（土日祝は取得できません）"' : ''}>${x}</button>`).join('')}</div>` +
-    `<div class="field kfield"><label for="kous">拘束</label><input id="kous" class="inp" type="text" autocomplete="off" placeholder="16:09" aria-label="拘束時間" value="${esc((data.kousoku || {})[d] || '')}"><span class="khint" id="khint"></span><span class="errtxt" id="kerr"></span></div>` +
+    `<div class="field kfield"><label for="kous">拘束</label><input id="kous" class="inp" type="text" autocomplete="off" placeholder="--:--" aria-label="拘束時間" value="${esc((data.kousoku || {})[d] || '')}"><span class="khint" id="khint"></span><span class="errtxt" id="kerr"></span></div>` +
     `<div class="field"><textarea id="memo" class="inp memo" rows="2" maxlength="300" placeholder="メモ" aria-label="メモ">${esc((data.memos || {})[d] || '')}</textarea></div>`;
   openDialog({
     title: `${dMonth(d)}月${dDay(d)}日（${WEEK[dow(d)]}）` + (hn ? `<div class="hn">${esc(hn)}</div>` : ''),
