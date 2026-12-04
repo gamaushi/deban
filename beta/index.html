@@ -240,6 +240,7 @@ table.rt th { background: var(--label-bg); text-align: center; }
   padding: calc(12px + var(--safe-t)) max(12px, var(--safe-r)) calc(12px + var(--safe-b)) max(12px, var(--safe-l)); }
 .rvt td, .rvt th { padding: 4px 3px; vertical-align: middle; }
 .rvt .inp { font-size: 15px; }
+.rvknow { font-size: 11px; font-weight: 700; color: #C2670A; text-align: center; white-space: nowrap; } .rvknow:empty { display: none; }
 .rvt input[type=checkbox] { width: 20px; height: 20px; }
 .dlg { background: #fff; border-radius: 22px; width: 100%; max-width: 420px; max-height: 100%; display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(0,0,0,.3); }
 .dlg .dh { padding: 18px 20px 6px; font-size: 20px; font-weight: 700; }
@@ -297,7 +298,7 @@ table.rt th { background: var(--label-bg); text-align: center; }
 <div id="settingView" class="view" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <!-- ?v= は版の番号。更新するたびに sw.js の VERSION・app.js の APP_VERSION と同じ番号にそろえる（ブラウザが古い app.js を使い続けないように） -->
-<script src="logic.js?v=44f"></script>
-<script src="app.js?v=44f"></script>
+<script src="logic.js?v=44g"></script>
+<script src="app.js?v=44g"></script>
 </body>
 </html>
