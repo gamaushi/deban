@@ -171,6 +171,7 @@ textarea.memo::placeholder, #rev::placeholder { color: #BBB; }
 .klnote { grid-area: n; font-size: 12px; text-align: right; } .klnote:empty { display: none; }
 .klnote.red { color: var(--red); font-weight: 700; } .klnote.gray { color: #999; }
 /* 入力画面の拘束時間の欄 */
+.khint { font-size: 14px; font-weight: 700; color: var(--blue); }
 .field.kfield { flex-direction: row; align-items: center; gap: 8px; flex-wrap: wrap; }
 .kfield label { font-size: 14px; font-weight: 700; color: #444; }
 .kfield .inp { width: 6em; text-align: center; }
@@ -296,7 +297,7 @@ table.rt th { background: var(--label-bg); text-align: center; }
 <div id="settingView" class="view" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <!-- ?v= は版の番号。更新するたびに sw.js の VERSION・app.js の APP_VERSION と同じ番号にそろえる（ブラウザが古い app.js を使い続けないように） -->
-<script src="logic.js?v=44d"></script>
-<script src="app.js?v=44d"></script>
+<script src="logic.js?v=44e"></script>
+<script src="app.js?v=44e"></script>
 </body>
 </html>

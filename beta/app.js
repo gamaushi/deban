@@ -308,7 +308,7 @@ function kousokuItems(s, p) {
   if (k.total > k.limit) out.push(it(`⚠ 上限を${F(k.total - k.limit)}超えています`, 'c-alert b'));
   else out.push(it(`残り ${F(k.limit - k.total)}`));
   out.push(it(`平均 ${F(k.avg)}／回（${k.count}回）`));
-  out.push(it(`最長 ${F(k.max)}（${dMonth(k.maxDay)}/${dDay(k.maxDay)}）`));
+  out.push(it(`最長 ${Kousoku.label(k.max)}（${dMonth(k.maxDay)}/${dDay(k.maxDay)}）`));
   // この先の見込み：まだ拘束時間が入っていない、これからの出番の日 × 平均
   if (today <= pe) {
     const led = ledger(); let rest = 0;
@@ -429,7 +429,9 @@ function showKousokuList(ym) {
       if (!t) { note.textContent = el.dataset.d <= today ? '未入力' : ''; note.classList.add('gray'); return; }
       if (m === null) { bad++; if (!typing) { note.textContent = '形が違います'; note.classList.add('red'); } return; }
       total += m; cnt++;
-      if (m > once) { note.textContent = `⚠${once / 60}時間超え`; note.classList.add('red'); }
+      const day = m >= 1440 ? `＝${Kousoku.label(m)}　` : '';
+      if (m > once) { note.textContent = `${day}⚠${once / 60}時間超え`; note.classList.add('red'); }
+      else if (day) note.textContent = day;
     });
     ov.querySelector('#klSum').innerHTML = `<b>合計 ${F(total)}</b>／${F(limit)}　` +
       (total > limit ? `<b class="c-red">${F(total - limit)}超え</b>` : `残り ${F(limit - total)}`) + `　<span style="color:#666">${cnt}回</span>`;
@@ -720,7 +722,7 @@ function dayDialog(d) {
     `<input id="rev" class="inp" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="done" placeholder="営収" aria-label="営収" value="${init.length <= Values.MAX_DIGITS ? esc(init) : ''}">` +
     `<button class="clr" id="clr" aria-label="入力を消す" ${init ? '' : 'hidden'}>✕</button></div><div class="errtxt" id="err"></div></div>` +
     `<div class="wbtns">${words.map(x => `<button data-w="${x}"${noPaid && x === '有給' ? ' disabled aria-label="有給（土日祝は取得できません）"' : ''}>${x}</button>`).join('')}</div>` +
-    `<div class="field kfield"><label for="kous">拘束</label><input id="kous" class="inp" type="text" autocomplete="off" placeholder="16:09" aria-label="拘束時間" value="${esc((data.kousoku || {})[d] || '')}"><span class="errtxt" id="kerr"></span></div>` +
+    `<div class="field kfield"><label for="kous">拘束</label><input id="kous" class="inp" type="text" autocomplete="off" placeholder="16:09" aria-label="拘束時間" value="${esc((data.kousoku || {})[d] || '')}"><span class="khint" id="khint"></span><span class="errtxt" id="kerr"></span></div>` +
     `<div class="field"><textarea id="memo" class="inp memo" rows="2" maxlength="300" placeholder="メモ" aria-label="メモ">${esc((data.memos || {})[d] || '')}</textarea></div>`;
   openDialog({
     title: `${dMonth(d)}月${dDay(d)}日（${WEEK[dow(d)]}）` + (hn ? `<div class="hn">${esc(hn)}</div>` : ''),
@@ -736,7 +738,10 @@ function dayDialog(d) {
       const kEl = ov.querySelector('#kous'), kErr = ov.querySelector('#kerr'), k0 = kEl.value.trim();
       const kOk = () => { const t = kEl.value.trim(); if (!t || Kousoku.parse(t) !== null) { kErr.textContent = ''; return true; } kErr.textContent = '数字4つで入れてください（例：1609 → 16:09）'; kEl.focus(); return false; };
       const kSave = () => { if (kEl.value.trim() !== k0) saveKousoku(d, kEl.value, false); };
-      timeMask(kEl); kEl.addEventListener('input', () => { kErr.textContent = ''; });
+      const kHint = ov.querySelector('#khint');
+      const showDay = () => { const m = Kousoku.parse(kEl.value); kHint.textContent = m !== null && m >= 1440 ? `＝${Kousoku.label(m)}` : ''; };
+      timeMask(kEl); showDay();
+      kEl.addEventListener('input', () => { kErr.textContent = ''; showDay(); }); kEl.addEventListener('change', showDay);
       // Androidの戻るボタンで入力画面だけを閉じられるよう、履歴を1つ積んでおく
       history.pushState(Object.assign({}, history.state, { dlg: 1 }), '', location.href);
       dialogBack = () => cancel(true);
