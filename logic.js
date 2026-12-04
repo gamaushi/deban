@@ -603,9 +603,15 @@ const Kousoku = {
   parse(t) {
     const x = String(t == null ? '' : t).normalize('NFKC').replace(/\s/g, '');
     if (!x) return null;
-    let m = x.match(/^(\d{1,2})[:時.](\d{1,2})分?$/) || x.match(/^(\d{1,2})(\d{2})$/);
-    if (!m) return null;
-    const h = +m[1], mi = +m[2];
+    let h, mi, m;
+    if ((m = x.match(/^(\d{1,2}):(\d{2})$/))) { h = +m[1]; mi = +m[2]; }
+    else if (/^[\d:]+$/.test(x)) {
+      // 数字だけで打った時（コロンは自動で入る）：下2桁が分。「905」は9:05、「16」は16:00
+      const d = x.replace(/:/g, '');
+      if (d.length > 4) return null;
+      if (d.length <= 2) { h = +d; mi = 0; } else { h = +d.slice(0, -2); mi = +d.slice(-2); }
+    } else if ((m = x.match(/^(\d{1,2})[時.](\d{1,2})分?$/))) { h = +m[1]; mi = +m[2]; }
+    else return null;
     if (mi > 59 || h > 30 || h * 60 + mi === 0) return null;
     return h * 60 + mi;
   },

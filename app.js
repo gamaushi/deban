@@ -413,20 +413,21 @@ function showKousokuList(ym) {
   }
   const F = Kousoku.fmt;
   const body = `<div class="klhead" id="klSum"></div>
-    <div style="font-size:12px;color:#666">時刻をタップして直せます（「16:09」や「1609」）。消すと未入力になります。</div>
+    <div style="font-size:12px;color:#666">時刻をタップして、数字を4つ打つと直せます（1609 → 16:09。コロンは自動で入ります）。消すと未入力になります。</div>
     <div class="kllist">${rows.map((x, i) => `<div class="klrow${x.d === today ? ' td' : ''}">
       <span class="kld">${dMonth(x.d)}/${dDay(x.d)}<small>(${WEEK[dow(x.d)]})</small></span>
       <span class="klw">${esc(x.what)}</span>
-      ${x.input ? `<input class="inp klin" data-d="${x.d}" inputmode="decimal" autocomplete="off" placeholder="--:--" value="${esc(ks[x.d] || '')}">` : '<span class="kldash">―</span>'}
+      ${x.input ? `<input class="inp klin" data-d="${x.d}" autocomplete="off" placeholder="--:--" value="${esc(ks[x.d] || '')}">` : '<span class="kldash">―</span>'}
       <span class="klnote" data-n="${x.d}"></span></div>`).join('') || '<div style="padding:10px 0;color:#666">この期間には出番の日がありません。</div>'}</div>`;
   const recalc = ov => {
     let total = 0, cnt = 0, bad = 0;
     ov.querySelectorAll('.klin').forEach(el => {
       const t = el.value.trim(), m = Kousoku.parse(t), note = ov.querySelector(`[data-n="${el.dataset.d}"]`);
-      el.classList.toggle('err', !!t && m === null);
+      const typing = typingTime(el);
+      el.classList.toggle('err', !!t && m === null && !typing);
       note.textContent = ''; note.className = 'klnote';
       if (!t) { note.textContent = el.dataset.d <= today ? '未入力' : ''; note.classList.add('gray'); return; }
-      if (m === null) { bad++; note.textContent = '形が違います'; note.classList.add('red'); return; }
+      if (m === null) { bad++; if (!typing) { note.textContent = '形が違います'; note.classList.add('red'); } return; }
       total += m; cnt++;
       if (m > once) { note.textContent = `⚠${once / 60}時間超え`; note.classList.add('red'); }
     });
@@ -436,10 +437,10 @@ function showKousokuList(ym) {
   };
   openDialog({
     title: `${ymJp(ym)}分 拘束時間リスト<div class="klsub">${dMonth(ps)}/${dDay(ps)}〜${dMonth(pe)}/${dDay(pe)}</div>`, body,
-    onMount: ov => { recalc(ov); ov.addEventListener('input', () => recalc(ov)); },
+    onMount: ov => { ov.querySelectorAll('.klin').forEach(timeMask); recalc(ov); ov.addEventListener('input', () => recalc(ov)); ov.addEventListener('change', () => recalc(ov)); ov.addEventListener('focusout', () => setTimeout(() => recalc(ov), 0)); },
     buttons: [{ label: 'やめる' }, { label: '保存', cls: '', onClick: () => {
       const ov = document.querySelector('.kllist').closest('.ov');
-      if (recalc(ov)) { toast('⚠️ 「形が違います」の行を直してください（「16:09」の形）'); return false; }
+      if (recalc(ov)) { document.activeElement && document.activeElement.blur(); if (recalc(ov)) { toast('⚠️ 「形が違います」の行を直してください（数字4つ。例：1609）'); return false; } }
       const nk = Object.assign({}, data.kousoku || {}); let ch = 0;
       ov.querySelectorAll('.klin').forEach(el => {
         const d = el.dataset.d, m = Kousoku.parse(el.value), nv = m === null ? undefined : F(m);
@@ -666,6 +667,27 @@ function saveMemo(d, text, render) {
   if (t) m[d] = t; else delete m[d];
   update(Object.assign({}, data, { memos: m }), { noRender: !render });
 }
+/**
+ * 拘束時間の入力欄：数字を打つだけで「16:09」の形に自動でコロンを入れる（数字キーボードで入れられる）。
+ * コロンを消そうとしたら、その前の数字を消す。欄を離れたら「9:05」「16:00」のように整える。
+ */
+function timeMask(el) {
+  el.setAttribute('inputmode', 'numeric'); el.setAttribute('pattern', '[0-9]*');
+  let prev = el.value;
+  el.addEventListener('input', () => {
+    let d = el.value.normalize('NFKC').replace(/\D/g, '');
+    if (d === prev.replace(/\D/g, '') && el.value.length < prev.length) d = d.slice(0, -1);   // コロンだけ消された
+    d = d.slice(0, 4);
+    el.value = d.length <= 2 ? d : d.slice(0, 2) + ':' + d.slice(2);
+    prev = el.value;
+  });
+  el.addEventListener('blur', () => {
+    const m = Kousoku.parse(el.value);
+    if (m !== null && el.value !== Kousoku.fmt(m)) { el.value = Kousoku.fmt(m); prev = el.value; el.dispatchEvent(new Event('change', { bubbles: true })); }
+  });
+}
+/** 打っている途中（数字が4つそろう前）は、形の違いを知らせない */
+const typingTime = el => document.activeElement === el && el.value.replace(/\D/g, '').length < 4;
 function saveKousoku(d, text, render) {
   const m = Object.assign({}, data.kousoku || {}), min = Kousoku.parse(text);
   if (min === null) delete m[d]; else m[d] = Kousoku.fmt(min);
@@ -698,7 +720,7 @@ function dayDialog(d) {
     `<input id="rev" class="inp" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="done" placeholder="営収" aria-label="営収" value="${init.length <= Values.MAX_DIGITS ? esc(init) : ''}">` +
     `<button class="clr" id="clr" aria-label="入力を消す" ${init ? '' : 'hidden'}>✕</button></div><div class="errtxt" id="err"></div></div>` +
     `<div class="wbtns">${words.map(x => `<button data-w="${x}"${noPaid && x === '有給' ? ' disabled aria-label="有給（土日祝は取得できません）"' : ''}>${x}</button>`).join('')}</div>` +
-    `<div class="field kfield"><label for="kous">拘束</label><input id="kous" class="inp" type="text" inputmode="decimal" autocomplete="off" placeholder="16:09" aria-label="拘束時間" value="${esc((data.kousoku || {})[d] || '')}"><span class="errtxt" id="kerr"></span></div>` +
+    `<div class="field kfield"><label for="kous">拘束</label><input id="kous" class="inp" type="text" autocomplete="off" placeholder="16:09" aria-label="拘束時間" value="${esc((data.kousoku || {})[d] || '')}"><span class="errtxt" id="kerr"></span></div>` +
     `<div class="field"><textarea id="memo" class="inp memo" rows="2" maxlength="300" placeholder="メモ" aria-label="メモ">${esc((data.memos || {})[d] || '')}</textarea></div>`;
   openDialog({
     title: `${dMonth(d)}月${dDay(d)}日（${WEEK[dow(d)]}）` + (hn ? `<div class="hn">${esc(hn)}</div>` : ''),
@@ -712,9 +734,9 @@ function dayDialog(d) {
       const memoChanged = () => memoEl.value.trim() !== memo0;
       // 拘束時間もメモと同じく「保存」か出・有給などのボタンで保存する。読めない形なら保存しないで知らせる
       const kEl = ov.querySelector('#kous'), kErr = ov.querySelector('#kerr'), k0 = kEl.value.trim();
-      const kOk = () => { const t = kEl.value.trim(); if (!t || Kousoku.parse(t) !== null) { kErr.textContent = ''; return true; } kErr.textContent = '「16:09」の形で入れてください'; kEl.focus(); return false; };
+      const kOk = () => { const t = kEl.value.trim(); if (!t || Kousoku.parse(t) !== null) { kErr.textContent = ''; return true; } kErr.textContent = '数字4つで入れてください（例：1609 → 16:09）'; kEl.focus(); return false; };
       const kSave = () => { if (kEl.value.trim() !== k0) saveKousoku(d, kEl.value, false); };
-      kEl.addEventListener('input', () => { kErr.textContent = ''; });
+      timeMask(kEl); kEl.addEventListener('input', () => { kErr.textContent = ''; });
       // Androidの戻るボタンで入力画面だけを閉じられるよう、履歴を1つ積んでおく
       history.pushState(Object.assign({}, history.state, { dlg: 1 }), '', location.href);
       dialogBack = () => cancel(true);
@@ -1394,7 +1416,7 @@ function confirmRevenueImport(rows) {
     ${items.map((x, i) => `<tr${x.lock ? ' style="opacity:.5"' : ''}><td><input type="checkbox" data-i="${i}" ${x.on ? 'checked' : ''}${x.lock ? ' disabled' : ''}></td>
       <td style="white-space:nowrap;text-align:center">${dMonth(x.date)}/${dDay(x.date)}<br>(${WEEK[dow(x.date)]})${x.offDay && !x.out ? '<br><span style="font-size:11px;color:#C2670A">出番日以外</span>' : ''}</td>
       <td><input class="inp rvamt" data-i="${i}" inputmode="numeric" value="${x.amount === null ? '' : x.amount}" style="width:4.6em;text-align:right;padding:4px 3px"${x.lock ? ' disabled' : ''}></td>
-      <td><input class="inp rvkou" data-i="${i}" inputmode="decimal" value="${x.kousoku == null ? '' : Kousoku.fmt(x.kousoku)}" placeholder="--:--" style="width:3.4em;text-align:right;padding:4px 3px"${x.lock ? ' disabled' : ''}></td>
+      <td><input class="inp rvkou" data-i="${i}" value="${x.kousoku == null ? '' : Kousoku.fmt(x.kousoku)}" placeholder="--:--" style="width:3.4em;text-align:right;padding:4px 3px"${x.lock ? ' disabled' : ''}></td>
       <td style="white-space:nowrap">${esc(x.cur ? shortValue(x.cur) : '－')}<br><b style="font-size:12px;color:${stCol[x.st]}">${x.st}</b></td></tr>`).join('')}
     </table></div><div id="rvSum" style="font-weight:700"></div>` +
     (notListed.length ? `<div style="background:#FFF4E5;border:1px solid #F0A03C;border-radius:8px;padding:6px 8px;font-size:13px">⚠️ <b>リストにない日に営収が入っています</b><br>${notListed.map(d => `${dMonth(d)}/${dDay(d)}(${WEEK[dow(d)]}) ${yen(Values.revenue(store[d]))}円`).join('<br>')}<br><span style="color:#666">入れ間違いでないか、カレンダーで確認してください（ここでは消しません）。リストの写真に写っていない行がないかも確認してください。</span></div>` : '') +
@@ -1411,6 +1433,7 @@ function confirmRevenueImport(rows) {
   openDialog({
     title: `${revenueYm ? ymJp(revenueYm) + '分 ' : ''}営収の取り込み（${items.length}件）`, body,
     onMount: (ov, close) => {
+      ov.querySelectorAll('.rvkou').forEach(timeMask);
       sum(ov); ov.addEventListener('input', () => sum(ov)); ov.addEventListener('change', () => sum(ov));
       const rt = ov.querySelector('#rvRetry');
       if (rt) rt.onclick = () => { close(); revenueYm = guessYm; showRevenueRows(); };
