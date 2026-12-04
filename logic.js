@@ -498,6 +498,7 @@ const Store = {
     return {
       sales: Store.sortObj(d.sales), dailyNightSales: Store.sortObj(d.dailyNight), hireDate: d.hireDate || '',
       memos: Store.sortObj(d.memos || {}),   // 日ごとのメモ（班・勤務に関係なく日付で1つ）
+      kousoku: Store.sortObj(d.kousoku || {}),   // 日ごとの拘束時間「16:09」（日付で1つ）
       settings: {
         pattern: d.settings.pattern, hann: d.settings.hann,
         pensionHistory: Store.pensionToJson(d.settings.pensionHistory),
@@ -525,7 +526,8 @@ const Store = {
       nikkin: typeof s.nikkin === 'boolean' ? s.nikkin : def.nikkin
     };
     const memos = Store.mapFromJson(o && o.memos); for (const k of Object.keys(memos)) if (!memos[k].trim()) delete memos[k];
-    return { sales: Store.mapFromJson(o && o.sales), dailyNight: Store.mapFromJson(o && o.dailyNightSales), hireDate: parseDate(o && o.hireDate), memos, settings };
+    const kousoku = Store.mapFromJson(o && o.kousoku); for (const k of Object.keys(kousoku)) { const m = Kousoku.parse(kousoku[k]); if (m === null) delete kousoku[k]; else kousoku[k] = Kousoku.fmt(m); }
+    return { sales: Store.mapFromJson(o && o.sales), dailyNight: Store.mapFromJson(o && o.dailyNightSales), hireDate: parseDate(o && o.hireDate), memos, kousoku, settings };
   }
 };
 
@@ -545,6 +547,7 @@ const Backup = {
       stores: {
         sales: arr(data.sales, true), dailyNightSales: arr(data.dailyNight, false),
         memos: arr(data.memos || {}, false),
+        kousoku: arr(data.kousoku || {}, false),
         employeeInfo: data.hireDate ? [{ key: 'hireDate', value: data.hireDate }] : []
       }
     }, null, 2);
@@ -583,9 +586,43 @@ const Backup = {
       sales: merge(current.sales, stores.sales, false),
       dailyNight: merge(current.dailyNight, stores.dailyNightSales, true),
       memos: merge(current.memos || {}, stores.memos, false),
+      kousoku: merge(current.kousoku || {}, stores.kousoku, false),
       hireDate: hire
     });
     return { data, written, skipped };
+  }
+};
+
+// ===== 拘束時間（「16:09」の形で日ごとに保存。給料と同じ締め期間で集計する）=====
+const Kousoku = {
+  LIMIT_KAKUJITSU: 252 * 60,    // 隔日勤務の1か月の上限（分）
+  LIMIT_NIKKIN: 280 * 60,       // 日勤・夜勤の1か月の上限（分）
+  ONCE_KAKUJITSU: 22 * 60,      // 隔日勤務 1回（2暦日）の上限
+  ONCE_NIKKIN: 15 * 60,         // 日勤・夜勤 1回の上限
+  /** 「16:09」「1609」「16時09分」「16.09」などを分にする。読めなければ null */
+  parse(t) {
+    const x = String(t == null ? '' : t).normalize('NFKC').replace(/\s/g, '');
+    if (!x) return null;
+    let m = x.match(/^(\d{1,2})[:時.](\d{1,2})分?$/) || x.match(/^(\d{1,2})(\d{2})$/);
+    if (!m) return null;
+    const h = +m[1], mi = +m[2];
+    if (mi > 59 || h > 30 || h * 60 + mi === 0) return null;
+    return h * 60 + mi;
+  },
+  fmt: min => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`,
+  /** 締め期間の集計：合計・回数・平均・最長・上限・1回の上限を超えた日 */
+  summary(store, start, end, dailyNight) {
+    const days = Object.keys(store).filter(d => d >= start && d <= end).sort();
+    let total = 0, count = 0, max = 0, maxDay = null; const overOnce = [];
+    const once = dailyNight ? Kousoku.ONCE_NIKKIN : Kousoku.ONCE_KAKUJITSU;
+    for (const d of days) {
+      const m = Kousoku.parse(store[d]); if (m === null) continue;
+      total += m; count++;
+      if (m > max) { max = m; maxDay = d; }
+      if (m > once) overOnce.push(d);
+    }
+    return { total, count, avg: count ? Math.round(total / count) : 0, max, maxDay, overOnce, last: days.length ? days[days.length - 1] : null,
+      limit: dailyNight ? Kousoku.LIMIT_NIKKIN : Kousoku.LIMIT_KAKUJITSU, once };
   }
 };
 
@@ -641,13 +678,14 @@ const RevenueList = {
   parse(lines, today, range) {
     const dateRe = /^(\d{1,2})[\/／](\d{1,2})$/;
     const amtRe = /^[¥￥]?(\d{1,3}(?:[,，.]\d{3})+|\d{3,6})円?$/;
+    const timeRe = /^\d{1,2}[:：]\d{2}$/;
     const out = [], seen = new Set();
     // 1行に「08/21 43,550 17:03 …」とまとめて読まれた時にも対応する
     for (const l of lines) {
-      const m = (l.raw || '').match(/^(\d{1,2})[\/／](\d{1,2}) +[¥￥]?(\d{1,3}(?:[,，.]\d{3})+|\d{3,6})(?= |円|$)/);
+      const m = (l.raw || '').match(/^(\d{1,2})[\/／](\d{1,2}) +[¥￥]?(\d{1,3}(?:[,，.]\d{3})+|\d{3,6})(?= |円|$)(?: *円)?(?: +(\d{1,2}[:：]\d{2}))?/);
       if (m && !dateRe.test(l.text)) {
         const date = RevenueList.yearOf(+m[1], +m[2], today, range);
-        if (date && !seen.has(date)) { seen.add(date); out.push({ date, amount: +m[3].replace(/\D/g, ''), top: l.top }); }
+        if (date && !seen.has(date)) { seen.add(date); out.push({ date, amount: +m[3].replace(/\D/g, ''), kousoku: m[4] ? Kousoku.parse(m[4].replace('：', ':')) : null, top: l.top }); }
       }
     }
     for (const l of lines) {
@@ -657,14 +695,19 @@ const RevenueList = {
       const h = Math.max(l.bottom - l.top, 1), cy = (l.top + l.bottom) / 2;
       const cands = lines.filter(o => o !== l && o.left > l.left && amtRe.test(o.text) && Math.abs((o.top + o.bottom) / 2 - cy) <= h * 0.7)
         .sort((a, b) => a.left - b.left);
-      if (!cands.length) { out.push({ date, amount: null, top: l.top }); seen.add(date); continue; }
-      out.push({ date, amount: +cands[0].text.replace(/\D/g, ''), top: l.top }); seen.add(date);
+      // 拘束時間：売上より右（売上が読めなければ日付より右）で、同じ高さにある一番左の「17:03」
+      const from = cands.length ? cands[0].left : l.left;
+      const tm = lines.filter(o => o !== l && o.left > from && timeRe.test(o.text) && Math.abs((o.top + o.bottom) / 2 - cy) <= h * 0.7)
+        .sort((a, b) => a.left - b.left);
+      const kousoku = tm.length ? Kousoku.parse(tm[0].text.replace('：', ':')) : null;
+      if (!cands.length) { out.push({ date, amount: null, kousoku, top: l.top }); seen.add(date); continue; }
+      out.push({ date, amount: +cands[0].text.replace(/\D/g, ''), kousoku, top: l.top }); seen.add(date);
     }
-    return out.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0).map(({ date, amount }) => ({ date, amount }));
+    return out.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0).map(({ date, amount, kousoku }) => ({ date, amount, kousoku: kousoku == null ? null : kousoku }));
   }
 };
 
 if (typeof module !== 'undefined') module.exports = {
   iso, toEpoch, fromEpoch, addDays, dow, parseDate, YM, ymY, ymM, ymOf, atDay, monthLen, ymStr, parseYm,
-  Values, Holidays, DAILY_NIGHT, Shift, PaidLeave, Ledger, Salary, Pension, Store, Backup, RevenueList
+  Values, Holidays, DAILY_NIGHT, Shift, PaidLeave, Ledger, Salary, Pension, Store, Backup, RevenueList, Kousoku
 };

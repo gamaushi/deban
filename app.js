@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v43（2026/11/30）';
+const APP_VERSION = 'v44（2026/12/04）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -296,6 +296,36 @@ function cellHtml(d, led, red, marks, today, simple) {
   return h;
 }
 
+/** 拘束集計の行：合計／上限、残り、平均、最長、この先の見込み。入力がない期間は出さない（今の期間だけ案内を出す） */
+function kousokuItems(s, p) {
+  const dn = p === DAILY_NIGHT, ps = s.periodStart, pe = s.periodEnd, today = todayIso();
+  const k = Kousoku.summary(data.kousoku || {}, ps, pe, dn);
+  const it = (t, cls) => `<span class="${cls || ''}">${esc(t)}</span>`;
+  if (!k.count) return today >= ps && today <= pe ? [it('未入力（「営収取込」で拘束時間も一緒に読み取れます）', 'c-gray')] : null;
+  const F = Kousoku.fmt, out = [];
+  out.push(`<span><b>合計 ${F(k.total)}</b>／${F(k.limit)}</span>`);
+  if (k.total > k.limit) out.push(it(`⚠ 上限を${F(k.total - k.limit)}超えています`, 'c-alert b'));
+  else out.push(it(`残り ${F(k.limit - k.total)}`));
+  out.push(it(`平均 ${F(k.avg)}／回（${k.count}回）`));
+  out.push(it(`最長 ${F(k.max)}（${dMonth(k.maxDay)}/${dDay(k.maxDay)}）`));
+  // この先の見込み：まだ拘束時間が入っていない、これからの出番の日 × 平均
+  if (today <= pe) {
+    const led = ledger(); let rest = 0;
+    for (let d = today > ps ? today : ps; d <= pe; d = addDays(d, 1)) {
+      if ((data.kousoku || {})[d]) continue;
+      const v = led.displayValue(d), n = Values.norm(v);
+      if (Values.isPaid(v) || Values.isAbsent(v) || n === '休' || n === '休み' || n === '公出消') continue;
+      const work = dn ? (dow(d) !== 0 && dow(d) !== 6 && !Holidays.isHoliday(d)) : Shift.isShiftDay(d, p);
+      if (work || n === '出' || n === '出変' || Values.isRevenue(v)) rest++;
+    }
+    if (rest > 0) {
+      const est = k.total + k.avg * rest;
+      out.push(it(`見込み 約${Math.round(est / 60)}時間（あと${rest}回）`, est > k.limit ? 'c-alert b' : ''));
+    }
+  }
+  if (k.overOnce.length) out.push(it(`⚠ 1回${k.once / 60}時間超え：${k.overOnce.map(d => `${dMonth(d)}/${dDay(d)}`).join('、')}`, 'c-alert b'));
+  return out;
+}
 function summaryHtml(s, p) {
   const it = (t, cls) => `<span class="${cls || ''}">${esc(t)}</span>`;
   const row = (label, items) => `<div class="srow"><div class="slabel">${label}</div><div class="sitems">${items.join('')}</div></div>`;
@@ -328,7 +358,8 @@ function summaryHtml(s, p) {
   r3.push(it(`月間：${yen(s.totalRevenue)}円`, 'b'));
   // ボタンは金額の下の行にまとめて並べる（画面の幅で折り返し方が変わらないように）
   r3.push(`<div class="sbtns"><button class="salbtn" data-sal="${s.ym}"><span class="ic">💴</span>給料計算</button><button class="salbtn rvbtn" data-rv="${s.ym}"><span class="ic">📷</span>営収取込</button><a class="salbtn nkbtn" href="${NOKIN_URL}"><span class="ic">${CALC_SVG}</span>納金電卓</a></div>`);
-  return `<div class="sum">${row('期間情報', r1)}${row('回数集計', r2)}${row('営収集計', r3)}</div>`;
+  const rk = kousokuItems(s, p);
+  return `<div class="sum">${row('期間情報', r1)}${row('回数集計', r2)}${rk ? row('拘束集計', rk) : ''}${row('営収集計', r3)}</div>`;
 }
 
 const HOME_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>';
@@ -576,6 +607,11 @@ function saveMemo(d, text, render) {
   if (t) m[d] = t; else delete m[d];
   update(Object.assign({}, data, { memos: m }), { noRender: !render });
 }
+function saveKousoku(d, text, render) {
+  const m = Object.assign({}, data.kousoku || {}), min = Kousoku.parse(text);
+  if (min === null) delete m[d]; else m[d] = Kousoku.fmt(min);
+  update(Object.assign({}, data, { kousoku: m }), { noRender: !render });
+}
 function dayDialog(d) {
   const led = ledger(), p = led.pattern, dn = p === DAILY_NIGHT;
   const current = led.displayValue(d);
@@ -603,6 +639,7 @@ function dayDialog(d) {
     `<input id="rev" class="inp" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="done" placeholder="営収" aria-label="営収" value="${init.length <= Values.MAX_DIGITS ? esc(init) : ''}">` +
     `<button class="clr" id="clr" aria-label="入力を消す" ${init ? '' : 'hidden'}>✕</button></div><div class="errtxt" id="err"></div></div>` +
     `<div class="wbtns">${words.map(x => `<button data-w="${x}"${noPaid && x === '有給' ? ' disabled aria-label="有給（土日祝は取得できません）"' : ''}>${x}</button>`).join('')}</div>` +
+    `<div class="field kfield"><label for="kous">拘束</label><input id="kous" class="inp" type="text" inputmode="decimal" autocomplete="off" placeholder="16:09" aria-label="拘束時間" value="${esc((data.kousoku || {})[d] || '')}"><span class="errtxt" id="kerr"></span></div>` +
     `<div class="field"><textarea id="memo" class="inp memo" rows="2" maxlength="300" placeholder="メモ" aria-label="メモ">${esc((data.memos || {})[d] || '')}</textarea></div>`;
   openDialog({
     title: `${dMonth(d)}月${dDay(d)}日（${WEEK[dow(d)]}）` + (hn ? `<div class="hn">${esc(hn)}</div>` : ''),
@@ -614,6 +651,11 @@ function dayDialog(d) {
       // メモは「保存」か、出・有給などのボタンを押した時だけ保存する（キャンセルなら捨てる）
       const memoEl = ov.querySelector('#memo'), memo0 = memoEl.value.trim();
       const memoChanged = () => memoEl.value.trim() !== memo0;
+      // 拘束時間もメモと同じく「保存」か出・有給などのボタンで保存する。読めない形なら保存しないで知らせる
+      const kEl = ov.querySelector('#kous'), kErr = ov.querySelector('#kerr'), k0 = kEl.value.trim();
+      const kOk = () => { const t = kEl.value.trim(); if (!t || Kousoku.parse(t) !== null) { kErr.textContent = ''; return true; } kErr.textContent = '「16:09」の形で入れてください'; kEl.focus(); return false; };
+      const kSave = () => { if (kEl.value.trim() !== k0) saveKousoku(d, kEl.value, false); };
+      kEl.addEventListener('input', () => { kErr.textContent = ''; });
       // Androidの戻るボタンで入力画面だけを閉じられるよう、履歴を1つ積んでおく
       history.pushState(Object.assign({}, history.state, { dlg: 1 }), '', location.href);
       dialogBack = () => cancel(true);
@@ -628,9 +670,11 @@ function dayDialog(d) {
       ov.querySelector('#cancelDay').addEventListener('click', () => cancel(false));
       const setErr = m => { err.textContent = m || ''; inp.classList.toggle('err', !!m); };
       const send = raw => {
+        if (!kOk()) return;
         const r = submit(d, raw);
         if (!r.ok && r.msg && r.msg.startsWith('営収は')) { setErr(r.msg); return; }
-        if (memoChanged()) saveMemo(d, memoEl.value, true);
+        kSave();
+        if (memoChanged()) saveMemo(d, memoEl.value, true); else refreshAll();
         if (r.msg) toast(r.msg);
         done();
       };
@@ -650,7 +694,8 @@ function dayDialog(d) {
       // 「保存」：入力欄を変えていれば入力とメモ、変えていなければメモだけ保存して閉じる
       const save = () => {
         if (revChanged()) { send(inp.value); return; }
-        saveMemo(d, memoEl.value, true); done();
+        if (!kOk()) return;
+        kSave(); saveMemo(d, memoEl.value, true); done();
       };
       ov.querySelector('#saveRev').addEventListener('click', save);
     }
@@ -1030,6 +1075,7 @@ function inputCount(d) {
   let n = 0;
   for (const v of Object.values(d.sales)) if (String(v).trim() !== '') n++;
   for (const [k, v] of Object.entries(d.dailyNight)) if (String(v).trim() !== '' && v !== Shift.dailyNightDefault(k)) n++;
+  n += Object.keys(d.kousoku || {}).length;
   return n;
 }
 function backupMeta() { try { return JSON.parse(lsGet(LS_BK) || 'null'); } catch (e) { return null; } }
@@ -1185,7 +1231,7 @@ async function startRevenueImport(ym) {
   const s = Shift.periodStart(ym), e = Shift.periodEnd(ym);
   openDialog({
     title: `📷 ${ymJp(ym)}分の営収取込`,
-    body: `<div>会社の端末の「指導用データ」（日付・売上の一覧）を撮影すると、<b>${dMonth(s)}/${dDay(s)}〜${dMonth(e)}/${dDay(e)}</b> の営収をカレンダーに入れます。</div>` +
+    body: `<div>会社の端末の「指導用データ」（日付・売上の一覧）を撮影すると、<b>${dMonth(s)}/${dDay(s)}〜${dMonth(e)}/${dDay(e)}</b> の営収と拘束時間をカレンダーに入れます。</div>` +
       '<div style="font-size:13px;color:#666">取り込む前に確認画面が出ます。この期間以外の日付は取り込みません。</div>' +
       `<div style="font-size:13px;color:#666">※ 読み取りには合言葉が必要です（納金電卓と同じ）。${relayPass() ? '合言葉は入力済みです。' : '最初の1回だけ聞かれます。'}</div>`,
     buttons: [{ label: 'やめる' }, { label: '🖼 写真から選ぶ', cls: 'line', onClick: () => { pickRevenuePhoto(false); } }, { label: '📷 撮影する', cls: '', onClick: () => { pickRevenuePhoto(true); } }]
@@ -1260,7 +1306,11 @@ function confirmRevenueImport(rows) {
     const offDay = !workDay;
     if (x.out) { st = '期間外'; on = false; }
     else if (x.amount === null) { st = '読めず'; on = false; }
-    else if (curRev && Values.revenue(cur) === x.amount) { st = '同じ'; on = false; }
+    else if (curRev && Values.revenue(cur) === x.amount) {
+      // 営収は同じでも、拘束時間がまだ入っていない・違う時は取り込む
+      const ck = Kousoku.parse((data.kousoku || {})[x.date]);
+      if (x.kousoku != null && ck !== x.kousoku) st = '拘束追加'; else { st = '同じ'; on = false; }
+    }
     else if (curRev) st = '上書き';
     else if (Values.isPaid(cur) || Values.isAbsent(cur) || Values.norm(cur) === '公出消') { st = '注意'; on = false; }
     else st = '新規';
@@ -1270,7 +1320,7 @@ function confirmRevenueImport(rows) {
   // 期間の中で、カレンダーには営収があるのにリストに載っていない日（入れ間違いに気づけるように）
   const listed = new Set(rows.map(x => x.date));
   const notListed = revenueYm ? Object.keys(store).filter(d => d >= Shift.periodStart(revenueYm) && d <= Shift.periodEnd(revenueYm) && Values.isRevenue(store[d]) && !listed.has(d)).sort() : [];
-  const stCol = { 新規: '#2F855A', 上書き: '#C2670A', 同じ: '#888', 注意: '#C53030', 読めず: '#C53030', 期間外: '#888' };
+  const stCol = { 新規: '#2F855A', 上書き: '#C2670A', 拘束追加: '#2B6CB0', 同じ: '#888', 注意: '#C53030', 読めず: '#C53030', 期間外: '#888' };
   // 全部が期間外なら、リストの日付から何月分かを推定して、その期間で取り込み直せるようにする
   let guessYm = null;
   if (revenueYm && items.length && items.every(x => x.out)) {
@@ -1280,11 +1330,12 @@ function confirmRevenueImport(rows) {
     if (guessYm === revenueYm) guessYm = null;
   }
   const body = (guessYm ? `<div style="background:#FFF4E5;border:1px solid #F0A03C;border-radius:8px;padding:8px;font-size:14px">⚠️ 読み取った日付は、すべて${ymJp(revenueYm)}分の期間外です。<b>${ymJp(guessYm)}分</b>のリストではありませんか？<div style="margin-top:6px"><button class="btn" id="rvRetry" style="background:#7B1FA2">${ymJp(guessYm)}分として取り込む</button></div></div>` : '') +
-    `<div style="font-size:13px;color:#555">チェックした行を取り込みます。金額が違う時は直してから取り込んでください。</div>
-    <div style="overflow-x:auto"><table class="rt rvt"><tr><th></th><th>日付</th><th>売上</th><th>今の値</th></tr>
+    `<div style="font-size:13px;color:#555">チェックした行を取り込みます。金額や拘束時間が違う時は直してから取り込んでください。</div>
+    <div style="overflow-x:auto"><table class="rt rvt"><tr><th></th><th>日付</th><th>売上</th><th>拘束</th><th style="font-size:12px">今の値</th></tr>
     ${items.map((x, i) => `<tr${x.lock ? ' style="opacity:.5"' : ''}><td><input type="checkbox" data-i="${i}" ${x.on ? 'checked' : ''}${x.lock ? ' disabled' : ''}></td>
-      <td style="white-space:nowrap">${dMonth(x.date)}/${dDay(x.date)}(${WEEK[dow(x.date)]})${x.offDay && !x.out ? '<br><span style="font-size:11px;color:#C2670A">出番日以外</span>' : ''}</td>
-      <td><input class="inp rvamt" data-i="${i}" inputmode="numeric" value="${x.amount === null ? '' : x.amount}" style="width:6.5em;text-align:right;padding:4px"${x.lock ? ' disabled' : ''}></td>
+      <td style="white-space:nowrap;text-align:center">${dMonth(x.date)}/${dDay(x.date)}<br>(${WEEK[dow(x.date)]})${x.offDay && !x.out ? '<br><span style="font-size:11px;color:#C2670A">出番日以外</span>' : ''}</td>
+      <td><input class="inp rvamt" data-i="${i}" inputmode="numeric" value="${x.amount === null ? '' : x.amount}" style="width:4.6em;text-align:right;padding:4px 3px"${x.lock ? ' disabled' : ''}></td>
+      <td><input class="inp rvkou" data-i="${i}" inputmode="decimal" value="${x.kousoku == null ? '' : Kousoku.fmt(x.kousoku)}" placeholder="--:--" style="width:3.4em;text-align:right;padding:4px 3px"${x.lock ? ' disabled' : ''}></td>
       <td style="white-space:nowrap">${esc(x.cur ? shortValue(x.cur) : '－')}<br><b style="font-size:12px;color:${stCol[x.st]}">${x.st}</b></td></tr>`).join('')}
     </table></div><div id="rvSum" style="font-weight:700"></div>` +
     (notListed.length ? `<div style="background:#FFF4E5;border:1px solid #F0A03C;border-radius:8px;padding:6px 8px;font-size:13px">⚠️ <b>リストにない日に営収が入っています</b><br>${notListed.map(d => `${dMonth(d)}/${dDay(d)}(${WEEK[dow(d)]}) ${yen(Values.revenue(store[d]))}円`).join('<br>')}<br><span style="color:#666">入れ間違いでないか、カレンダーで確認してください（ここでは消しません）。リストの写真に写っていない行がないかも確認してください。</span></div>` : '') +
@@ -1309,18 +1360,20 @@ function confirmRevenueImport(rows) {
       { label: 'やめる' },
       { label: '取り込む', cls: '', onClick: () => {
         const ov = document.querySelector('.rvt').closest('.ov');
-        const ns = Object.assign({}, storeFor(p)); let n = 0, bad = 0;
+        const ns = Object.assign({}, storeFor(p)), nk = Object.assign({}, data.kousoku || {}); let n = 0, bad = 0, nkou = 0;
         ov.querySelectorAll('input[type=checkbox]').forEach(c => {
           if (!c.checked) return;
           const x = items[+c.dataset.i]; if (x.lock) return;
           const v = Values.normalizeInput(String(ov.querySelector(`.rvamt[data-i="${c.dataset.i}"]`).value).replace(/[^\d]/g, ''));
           if (v === null || !Values.isRevenue(v)) { bad++; return; }
           ns[x.date] = v; n++;
+          const km = Kousoku.parse(ov.querySelector(`.rvkou[data-i="${c.dataset.i}"]`).value);
+          if (km !== null && nk[x.date] !== Kousoku.fmt(km)) { nk[x.date] = Kousoku.fmt(km); nkou++; }
         });
         if (bad && !n) { toast('⚠️ 金額が正しくない行があります。直してから取り込んでください'); return false; }
         if (!n) { toast('取り込むデータがなかったので、何も変えていません'); return; }   // 閉じてカレンダーに戻る
-        update(Object.assign({}, data, dn ? { dailyNight: ns } : { sales: ns }));
-        toast(`✅ ${n}件の営収を取り込みました` + (bad ? `（${bad}件は金額が正しくないため取り込んでいません）` : ''));
+        update(Object.assign({}, data, dn ? { dailyNight: ns } : { sales: ns }, { kousoku: nk }));
+        toast(`✅ ${n}件の営収` + (nkou ? `と${nkou}件の拘束時間` : '') + 'を取り込みました' + (bad ? `（${bad}件は金額が正しくないため取り込んでいません）` : ''));
       } }
     ]
   });
