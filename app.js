@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v46（2026/12/08）';
+const APP_VERSION = 'v47（2026/12/08）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -423,18 +423,42 @@ function showYearTable(year) {
         return `<td${c === cur ? ` style="font-weight:700;${mineCss}"` : ''}>${n}${n > base ? `<sup>+${n - base}</sup>` : ''}</td>`;
       }).join('') + '</tr>';
     }
-    return `<div class="ytframe"><div class="ytnav"><button id="ytPrev" aria-label="前の年">◀</button><b>${y}年</b><button id="ytNext" aria-label="次の年">▶</button></div>
-      <div class="ytwrap"><table class="yt"><thead><tr><th>月</th>${cols.map(c => `<th${c === cur ? ` style="color:#7A1F44;background:${PC[c]}"` : ''}>${c === DAILY_NIGHT ? '日勤<br>夜勤' : c + '班'}</th>`).join('')}</tr></thead>
+    const home = y !== dYear(todayIso()) ? `<button class="ythome" data-ythome aria-label="今年へ戻る">${HOME_SVG}</button>` : '<span class="ytnow">今年</span>';
+    return `<div class="ytframe" data-y="${y}"><table class="yt"><thead>
+      <tr class="ytband"><th colspan="7"><b>${y}年</b>${home}</th></tr>
+      <tr class="ythead"><th>月</th>${cols.map(c => `<th${c === cur ? ` style="color:#7A1F44;background:${PC[c]}"` : ''}>${c === DAILY_NIGHT ? '日勤<br>夜勤' : c + '班'}</th>`).join('')}</tr></thead>
       <tbody>${rows}</tbody>
-      <tfoot><tr><th>計</th>${cols.map(c => `<td>${tot[c]}</td>`).join('')}</tr></tfoot></table></div></div>
-      <div class="ytnote">※ 月は給料の月（前の月の19日〜その月の18日）です。日勤・夜勤は土日祝を除いた日数です。<br>※ 右上の <b style="color:#B45309">+1</b> は責任出番（隔日11回・1月と5月は10回、日勤・夜勤22回・1月と5月は20回）を超える分（公出）です。</div>`;
+      <tfoot><tr><th>計</th>${cols.map(c => `<td>${tot[c]}</td>`).join('')}</tr></tfoot></table></div>`;
   };
-  let y = year;
+  // 下へスクロールすると次の年を足していく（今年から10年先まで）。前の年は一番上のボタンで足す
+  const thisYear = dYear(todayIso()), MAX = thisYear + 10;
+  let first = year, last = year;
+  const note = `<div class="ytnote">※ 月は給料の月（前の月の19日〜その月の18日）です。日勤・夜勤は土日祝を除いた日数です。右上の <b style="color:#B45309">+1</b> は責任出番（隔日11回・1月と5月は10回、日勤・夜勤22回・1月と5月は20回）を超える分（公出）です。</div>`;
   openDialog({
-    title: '年間出番表', body: '<div id="ytBody"></div>',
+    title: '年間出番表',
+    body: `${note}<button class="btn ghost ytprev" id="ytPrev">▲ ${year - 1}年を表示</button><div id="ytYears">${html(year)}</div><div class="ytend" id="ytEnd"></div>`,
     onMount: ov => {
-      const draw = () => { ov.querySelector('#ytBody').innerHTML = html(y); ov.querySelector('#ytPrev').onclick = () => { y--; draw(); }; ov.querySelector('#ytNext').onclick = () => { y++; draw(); }; };
-      draw();
+      const box = ov.querySelector('.db'), years = ov.querySelector('#ytYears'), prev = ov.querySelector('#ytPrev'), end = ov.querySelector('#ytEnd');
+      const addNext = () => {
+        if (last >= MAX) { end.textContent = `${MAX}年まで表示できます`; return; }
+        last++; years.insertAdjacentHTML('beforeend', html(last));
+      };
+      const fill = () => { while (box.scrollHeight - box.scrollTop - box.clientHeight < 300 && last < MAX) addNext(); if (last >= MAX) addNext(); };
+      box.addEventListener('scroll', fill, { passive: true });
+      prev.onclick = () => {
+        const h0 = box.scrollHeight; first--;
+        years.insertAdjacentHTML('afterbegin', html(first));
+        box.scrollTop += box.scrollHeight - h0;   // 見ていた位置がずれないように
+        prev.textContent = `▲ ${first - 1}年を表示`;
+      };
+      // 家のマーク：今年の表へスクロール（今年より前を見ていても、後ろを見ていても）
+      ov.addEventListener('click', e => {
+        if (!e.target.closest('[data-ythome]')) return;
+        let t = years.querySelector(`[data-y="${thisYear}"]`);
+        if (!t) { first = Math.min(first, thisYear); years.innerHTML = ''; for (let y = first; y <= Math.max(last, thisYear); y++) years.insertAdjacentHTML('beforeend', html(y)); last = Math.max(last, thisYear); prev.textContent = `▲ ${first - 1}年を表示`; t = years.querySelector(`[data-y="${thisYear}"]`); }
+        box.scrollTo({ top: t.offsetTop - box.offsetTop - 4, behavior: 'smooth' });
+      });
+      fill();
     },
     buttons: [{ label: '閉じる' }]
   });
