@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v47（2026/12/08）';
+const APP_VERSION = 'v48（2026/12/08）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -303,10 +303,10 @@ function kousokuItems(s, p) {
   const dn = p === DAILY_NIGHT, ps = s.periodStart, pe = s.periodEnd, today = todayIso();
   const k = Kousoku.summary(data.kousoku || {}, ps, pe, dn);
   const it = (t, cls) => `<span class="${cls || ''}">${esc(t)}</span>`;
-  const klink = `（<button class="paidlink" data-kl="${s.ym}">拘束時間リスト</button>）`;
+  const klink = `<button class="paidlink chip" data-kl="${s.ym}">⏱ 拘束時間リスト</button>`;
   if (!k.count) return today >= ps && today <= pe ? [`<span class="c-gray" style="white-space:normal">未入力（「営収取込」で一緒に読み取れます）</span>`, `<span>${klink}</span>`] : null;
   const F = Kousoku.fmt, out = [];
-  out.push(`<span><b>合計 ${F(k.total)}</b>／${F(k.limit)}${klink}</span>`);
+  out.push(`<span><b>合計 ${F(k.total)}</b>／${F(k.limit)}</span>`, `<span>${klink}</span>`);   // チップは別の部品にして、狭い画面では次の行へ回す
   if (k.total > k.limit) out.push(it(`⚠ 上限を${F(k.total - k.limit)}超えています`, 'c-alert b'));
   else out.push(it(`残り ${F(k.limit - k.total)}`));
   out.push(it(`平均 ${F(k.avg)}／回（${k.count}回）`));
@@ -334,7 +334,7 @@ function summaryHtml(s, p) {
   const row = (label, items) => `<div class="srow"><div class="slabel">${label}</div><div class="sitems">${items.join('')}</div></div>`;
   const ps = s.periodStart, pe = s.periodEnd;
   const r1 = [it(`${Shift.PATTERN_LABELS[p]}：${dMonth(ps)}/${dDay(ps)}～${dMonth(pe)}/${dDay(pe)}`)];
-  const ylink = `<span>（<button class="paidlink" data-yt="${ymY(s.ym)}">年間出番表</button>）</span>`;
+  const ylink = `<span><button class="paidlink chip" data-yt="${ymY(s.ym)}">📅 年間出番表</button></span>`;
   if (s.dailyNight) { r1.push(it(`責任出番：${s.base}回`)); r1.push(it(`平日${s.weekdays}日（祝${s.weekdayHolidays}）土${s.saturdays} 日${s.sundays}`)); }
   else r1.push(it(`合計：${s.shiftTotal}日（${s.shiftBase}出番と${s.shiftExtra}公出）`));
   r1.push(ylink);
@@ -354,7 +354,7 @@ function summaryHtml(s, p) {
   else r2.push(it(`クリアまで：${s.remainingToClear}${s.dailyNight ? '回' : '出番'}`, 'c-amber b'));
   // 有給残はタップすると有給取得のリストを出す
   // リンクは「有給取得リスト」の部分だけ
-  const plink = `（<button class="paidlink" data-paid="${s.ym}">有給取得リスト</button>）`;
+  const plink = `<button class="paidlink chip" data-paid="${s.ym}">🌴 有給取得リスト</button>`;
   if (!s.hasHireDate) r2.push(`<span class="c-gray">有給残：--${plink}</span>`);
   else r2.push(`<span><b class="c-orange">有給残：${s.paidRemaining ? s.paidRemaining.shifts : 0}出番</b>${plink}</span>`);
   if (s.dailyNight && s.shortage > 0) r2.push(it(`⚠ 予定が${s.shortage}回不足`, 'c-alert b'));
@@ -437,7 +437,7 @@ function showYearTable(year) {
   const note = `<div class="ytnote">※ 月は給料の月（前の月の19日〜その月の18日）です。日勤・夜勤は土日祝を除いた日数です。右上の <b style="color:#B45309">+1</b> は責任出番（隔日11回・1月と5月は10回、日勤・夜勤22回・1月と5月は20回）を超える分（公出）です。</div>`;
   let all = ''; for (let y = FIRST; y <= LAST; y++) all += html(y);
   openDialog({
-    title: `年間出番表<span class="ytrange">（${FIRST}〜${LAST}年）</span><button class="paidlink ytjump" data-ytnote aria-label="注意書きへ">※注</button>`,
+    title: `年間出番表<span class="ytrange">（${FIRST}〜${LAST}年）</span><button class="paidlink chip ytjump" data-ytnote aria-label="注意書きへ">※注</button>`,
     body: `<div id="ytYears">${all}</div><div class="ytlimit">表示は${LAST}年（5年先）までです。<br>先の年の日勤・夜勤の日数は、祝日が正式に決まる前の見込みです。</div>${note}`,
     onMount: ov => {
       const box = ov.querySelector('.db');
