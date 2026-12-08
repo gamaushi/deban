@@ -28,8 +28,8 @@
 }
 [hidden] { display: none !important; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html { -webkit-text-size-adjust: none; text-size-adjust: none; }
-body { margin: 0; background: var(--bg); color: var(--ink);
+html { -webkit-text-size-adjust: none; text-size-adjust: none; overflow-x: clip; }   /* 横に広がる部品があっても、画面の幅より広くしない（ポップアップが右にずれないように） */
+body { margin: 0; background: var(--bg); color: var(--ink); overflow-x: clip;
   font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", sans-serif; }
 button { font: inherit; color: inherit; cursor: pointer; }
 input, select { font: inherit; }
@@ -261,7 +261,7 @@ table.rt th, table.rt td { border: 1px solid #DDE5EC; padding: 3px 6px; text-ali
 table.rt th { background: var(--label-bg); text-align: center; }
 
 /* ===== ダイアログ ===== */
-.ov { position: fixed; left: 0; right: 0; top: var(--vvt, 0px); height: var(--vvh, 100%); background: rgba(0,0,0,.45); z-index: 50; display: flex; align-items: center; justify-content: center;
+.ov { position: fixed; left: var(--vvl, 0px); width: var(--vvw, 100%); top: var(--vvt, 0px); height: var(--vvh, 100%); background: rgba(0,0,0,.45); z-index: 50; display: flex; align-items: center; justify-content: center;
   padding: calc(12px + var(--safe-t)) max(12px, var(--safe-r)) calc(12px + var(--safe-b)) max(12px, var(--safe-l)); }
 .rvt td, .rvt th { padding: 4px 3px; vertical-align: middle; }
 .rvt .inp { font-size: 15px; }
@@ -323,7 +323,7 @@ table.rt th { background: var(--label-bg); text-align: center; }
 <div id="settingView" class="view" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <!-- ?v= は版の番号。更新するたびに sw.js の VERSION・app.js の APP_VERSION と同じ番号にそろえる（ブラウザが古い app.js を使い続けないように） -->
-<script src="logic.js?v=47g"></script>
-<script src="app.js?v=47g"></script>
+<script src="logic.js?v=47h"></script>
+<script src="app.js?v=47h"></script>
 </body>
 </html>
