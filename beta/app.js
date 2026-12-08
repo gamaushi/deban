@@ -435,8 +435,8 @@ function showYearTable(year) {
   const note = `<div class="ytnote">※ 月は給料の月（前の月の19日〜その月の18日）です。日勤・夜勤は土日祝を除いた日数です。右上の <b style="color:#B45309">+1</b> は責任出番（隔日11回・1月と5月は10回、日勤・夜勤22回・1月と5月は20回）を超える分（公出）です。</div>`;
   let all = ''; for (let y = FIRST; y <= LAST; y++) all += html(y);
   openDialog({
-    title: '年間出番表 <button class="paidlink ytjump" data-ytnote aria-label="注意書きへ">※注</button>',
-    body: `<div id="ytYears">${all}</div>${note}`,
+    title: `年間出番表<span class="ytrange">（${FIRST}〜${LAST}年）</span><button class="paidlink ytjump" data-ytnote aria-label="注意書きへ">※注</button>`,
+    body: `<div id="ytYears">${all}</div><div class="ytlimit">表示は${LAST}年（5年先）までです。<br>先の年の日勤・夜勤の日数は、祝日が正式に決まる前の見込みです。</div>${note}`,
     onMount: ov => {
       const box = ov.querySelector('.db');
       const goYear = (y, smooth) => {
