@@ -435,7 +435,7 @@ function showYearTable(year) {
   const note = `<div class="ytnote">※ 月は給料の月（前の月の19日〜その月の18日）です。日勤・夜勤は土日祝を除いた日数です。右上の <b style="color:#B45309">+1</b> は責任出番（隔日11回・1月と5月は10回、日勤・夜勤22回・1月と5月は20回）を超える分（公出）です。</div>`;
   let all = ''; for (let y = FIRST; y <= LAST; y++) all += html(y);
   openDialog({
-    title: '年間出番表',
+    title: '年間出番表 <button class="paidlink ytjump" data-ytnote>※注意書き</button>',
     body: `<div id="ytYears">${all}</div>${note}`,
     onMount: ov => {
       const box = ov.querySelector('.db');
@@ -446,6 +446,8 @@ function showYearTable(year) {
       };
       // 家のマーク：今年の表へスクロール
       ov.addEventListener('click', e => { if (e.target.closest('[data-ythome]')) goYear(thisYear, true); });
+      // 見出しの横の「※注意書き」：一番下の注意書きまでスクロール
+      ov.querySelector('[data-ytnote]').onclick = () => box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
       goYear(Math.min(Math.max(year, FIRST), LAST), false);
     },
     buttons: [{ label: '閉じる' }]
