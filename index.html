@@ -157,6 +157,25 @@ textarea.memo::placeholder, #rev::placeholder { color: #BBB; }
 .pen-amt { margin-top: -2px; }
 .pen-b { flex: none; white-space: nowrap; }
 .nw { white-space: nowrap; }
+/* 年間出番表：カレンダーと同じ水色の枠と帯。各行は班の色を左から右へ流すグラデーション */
+.ytframe { border: 3px solid transparent; border-radius: 10px; overflow: hidden; background: linear-gradient(#fff, #fff) padding-box, var(--band) border-box; }
+.ytnav { display: flex; align-items: center; justify-content: center; gap: 18px; background: var(--band); color: var(--band-ink); padding: 4px 0; }
+.ytnav b { font-size: 18px; }
+.ytnav button { border: 0; background: none; color: var(--band-ink); font-size: 20px; padding: 2px 10px; cursor: pointer; }
+.ytwrap { overflow-x: auto; }
+table.yt { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+table.yt th, table.yt td { text-align: center; padding: 6px 1px; line-height: 1.2; font-size: 15px; border-bottom: 1px solid rgba(11,58,107,.08); border-left: 1px solid rgba(11,58,107,.10); }
+table.yt tr > :first-child { border-left: 0; }
+table.yt thead th { background: #F4F9FE; color: var(--band-ink); font-size: 12px; font-weight: 700; border-bottom: 2px solid #9CC3E6; }
+table.yt tbody th { font-size: 13px; color: #333; font-weight: 700; }
+table.yt tbody th small { display: block; font-size: 10px; font-weight: 400; color: #778; white-space: nowrap; }
+table.yt td { color: #222; }
+table.yt sup { font-size: 10px; color: #B45309; font-weight: 700; }
+table.yt tr.now th, table.yt tr.now td { font-weight: 700; color: var(--band-ink); border-top: 2px solid var(--band-ink); border-bottom: 2px solid var(--band-ink); }
+table.yt tfoot tr { background: var(--band); }
+table.yt tfoot th, table.yt tfoot td { color: var(--band-ink); font-weight: 700; border-bottom: 0; border-left: 1px solid rgba(11,58,107,.15); padding: 7px 1px; }
+.ytnote { font-size: 12px; color: #666; margin-top: 6px; line-height: 1.5; }
+@media (max-width: 350px) { table.yt tbody th small { white-space: normal; } table.yt th, table.yt td { font-size: 14px; } }
 /* 拘束時間リスト */
 .klhead { font-size: 15px; padding: 2px 0 4px; }
 .klsub { font-size: 14px; font-weight: 400; color: #555; }
@@ -298,7 +317,7 @@ table.rt th { background: var(--label-bg); text-align: center; }
 <div id="settingView" class="view" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <!-- ?v= は版の番号。更新するたびに sw.js の VERSION・app.js の APP_VERSION と同じ番号にそろえる（ブラウザが古い app.js を使い続けないように） -->
-<script src="logic.js?v=45"></script>
-<script src="app.js?v=45"></script>
+<script src="logic.js?v=46"></script>
+<script src="app.js?v=46"></script>
 </body>
 </html>

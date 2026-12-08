@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v45（2026/12/04）';
+const APP_VERSION = 'v46（2026/12/08）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -332,8 +332,10 @@ function summaryHtml(s, p) {
   const row = (label, items) => `<div class="srow"><div class="slabel">${label}</div><div class="sitems">${items.join('')}</div></div>`;
   const ps = s.periodStart, pe = s.periodEnd;
   const r1 = [it(`${Shift.PATTERN_LABELS[p]}：${dMonth(ps)}/${dDay(ps)}～${dMonth(pe)}/${dDay(pe)}`)];
+  const ylink = `<span>（<button class="paidlink" data-yt="${ymY(s.ym)}">年間出番表</button>）</span>`;
   if (s.dailyNight) { r1.push(it(`責任出番：${s.base}回`)); r1.push(it(`平日${s.weekdays}日（祝${s.weekdayHolidays}）土${s.saturdays} 日${s.sundays}`)); }
   else r1.push(it(`合計：${s.shiftTotal}日（${s.shiftBase}出番と${s.shiftExtra}公出）`));
+  r1.push(ylink);
   const r2 = [];
   if (s.dailyNight) {
     r2.push(it(s.scheduledExtra > 0 ? `予定：${s.scheduledBase}回＋公出${s.scheduledExtra}回` : `予定出番：${s.scheduledWork}回`));
@@ -396,6 +398,47 @@ function buildRange(center) {
 function sectionOf(ym) { return monthsEl.querySelector(`section[data-ym="${ym}"]`); }
 // ===== 有給取得のリスト（有給残をタップ）=====
 /** 有給の日を付与期間ごとにまとめて表示。日付を押すとカレンダーのその日へ移動する */
+/**
+ * 年間出番表：給料の月（前月19日〜その月18日）ごとに、日勤・夜勤と1〜5班の出番の日数を並べる。
+ * 日勤・夜勤は土日祝を除いた日数。責任出番を超える月は、超えた分（公出）を「+1」のように添える
+ */
+function showYearTable(year) {
+  const cols = [DAILY_NIGHT, '1', '2', '3', '4', '5'], cur = pattern(), nowYm = Shift.periodMonthOf(todayIso());
+  const count = (ym, c) => c === DAILY_NIGHT
+    ? Shift.datesOf(ym).filter(d => dow(d) !== 0 && dow(d) !== 6 && !Holidays.isHoliday(d)).length
+    : Shift.shiftDaysInPeriod(ym, c).length;
+  const PC = Shift.PATTERN_COLORS;
+  // 1本の行の中で、左から日勤・夜勤 → 1班 → … → 5班 の色へなめらかに変わるグラデーション
+  const rowBg = `linear-gradient(90deg, #F1F4F7 0 15%, ${PC[DAILY_NIGHT]} 22%, ${PC['1']} 36%, ${PC['2']} 50%, ${PC['3']} 64%, ${PC['4']} 78%, ${PC['5']} 93%)`;
+  // 自分の列の両側の線（班の色を濃くしたもの）
+  const LINE = { [DAILY_NIGHT]: '#E0A050', '1': '#E58BC0', '2': '#A98BE0', '3': '#4FB8CC', '4': '#6CC07E', '5': '#C2C24E' };
+  const mineCss = cols.includes(cur) ? `box-shadow: inset 2px 0 0 ${LINE[cur]}, inset -2px 0 0 ${LINE[cur]};` : '';
+  const html = y => {
+    const tot = Object.fromEntries(cols.map(c => [c, 0]));
+    let rows = '';
+    for (let m = 1; m <= 12; m++) {
+      const ym = YM(y, m), ps = Shift.periodStart(ym), pe = Shift.periodEnd(ym);
+      rows += `<tr${ym === nowYm ? ' class="now"' : ''} style="background:${rowBg}"><th>${m}月<small>${dMonth(ps)}/${dDay(ps)}〜<wbr>${dMonth(pe)}/${dDay(pe)}</small></th>` + cols.map(c => {
+        const n = count(ym, c), base = Shift.baseLimit(m, c === DAILY_NIGHT); tot[c] += n;
+        return `<td${c === cur ? ` style="font-weight:700;${mineCss}"` : ''}>${n}${n > base ? `<sup>+${n - base}</sup>` : ''}</td>`;
+      }).join('') + '</tr>';
+    }
+    return `<div class="ytframe"><div class="ytnav"><button id="ytPrev" aria-label="前の年">◀</button><b>${y}年</b><button id="ytNext" aria-label="次の年">▶</button></div>
+      <div class="ytwrap"><table class="yt"><thead><tr><th>月</th>${cols.map(c => `<th${c === cur ? ` style="color:#7A1F44;background:${PC[c]}"` : ''}>${c === DAILY_NIGHT ? '日勤<br>夜勤' : c + '班'}</th>`).join('')}</tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot><tr><th>計</th>${cols.map(c => `<td>${tot[c]}</td>`).join('')}</tr></tfoot></table></div></div>
+      <div class="ytnote">※ 月は給料の月（前の月の19日〜その月の18日）です。日勤・夜勤は土日祝を除いた日数です。<br>※ 右上の <b style="color:#B45309">+1</b> は責任出番（隔日11回・1月と5月は10回、日勤・夜勤22回・1月と5月は20回）を超える分（公出）です。</div>`;
+  };
+  let y = year;
+  openDialog({
+    title: '年間出番表', body: '<div id="ytBody"></div>',
+    onMount: ov => {
+      const draw = () => { ov.querySelector('#ytBody').innerHTML = html(y); ov.querySelector('#ytPrev').onclick = () => { y--; draw(); }; ov.querySelector('#ytNext').onclick = () => { y++; draw(); }; };
+      draw();
+    },
+    buttons: [{ label: '閉じる' }]
+  });
+}
 /** 拘束時間リスト：締め期間の出番の日を並べ、拘束時間をその場で直して、まとめて保存する */
 function showKousokuList(ym) {
   const p = pattern(), dn = p === DAILY_NIGHT, led = ledger(), today = todayIso();
@@ -625,6 +668,8 @@ monthsEl.addEventListener('click', e => {
   if (e.target.closest('[data-home]')) { scrollToMonth(ymNow(), true); return; }
   const pl = e.target.closest('[data-paid]');
   if (pl) { showPaidList(+pl.dataset.paid); return; }
+  const yt = e.target.closest('[data-yt]');
+  if (yt) { showYearTable(+yt.dataset.yt); return; }
   const kl = e.target.closest('[data-kl]');
   if (kl) { showKousokuList(+kl.dataset.kl); return; }
   const rv = e.target.closest('[data-rv]');
