@@ -430,35 +430,23 @@ function showYearTable(year) {
       <tbody>${rows}</tbody>
       <tfoot><tr><th>計</th>${cols.map(c => `<td>${tot[c]}</td>`).join('')}</tr></tfoot></table></div>`;
   };
-  // 下へスクロールすると次の年を足していく（今年から10年先まで）。前の年は一番上のボタンで足す
-  const thisYear = dYear(todayIso()), MAX = thisYear + 10;
-  let first = year, last = year;
+  // 前の年から5年先までを一度に並べ、開いた時は今年の表を一番上にする
+  const thisYear = dYear(todayIso()), FIRST = thisYear - 1, LAST = thisYear + 5;
   const note = `<div class="ytnote">※ 月は給料の月（前の月の19日〜その月の18日）です。日勤・夜勤は土日祝を除いた日数です。右上の <b style="color:#B45309">+1</b> は責任出番（隔日11回・1月と5月は10回、日勤・夜勤22回・1月と5月は20回）を超える分（公出）です。</div>`;
+  let all = ''; for (let y = FIRST; y <= LAST; y++) all += html(y);
   openDialog({
     title: '年間出番表',
-    body: `${note}<button class="btn ghost ytprev" id="ytPrev">▲ ${year - 1}年を表示</button><div id="ytYears">${html(year)}</div><div class="ytend" id="ytEnd"></div>`,
+    body: `<div id="ytYears">${all}</div>${note}`,
     onMount: ov => {
-      const box = ov.querySelector('.db'), years = ov.querySelector('#ytYears'), prev = ov.querySelector('#ytPrev'), end = ov.querySelector('#ytEnd');
-      const addNext = () => {
-        if (last >= MAX) { end.textContent = `${MAX}年まで表示できます`; return; }
-        last++; years.insertAdjacentHTML('beforeend', html(last));
+      const box = ov.querySelector('.db');
+      const goYear = (y, smooth) => {
+        const t = ov.querySelector(`.ytframe[data-y="${y}"]`); if (!t) return;
+        const top = t.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 4;
+        box.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
       };
-      const fill = () => { while (box.scrollHeight - box.scrollTop - box.clientHeight < 300 && last < MAX) addNext(); if (last >= MAX) addNext(); };
-      box.addEventListener('scroll', fill, { passive: true });
-      prev.onclick = () => {
-        const h0 = box.scrollHeight; first--;
-        years.insertAdjacentHTML('afterbegin', html(first));
-        box.scrollTop += box.scrollHeight - h0;   // 見ていた位置がずれないように
-        prev.textContent = `▲ ${first - 1}年を表示`;
-      };
-      // 家のマーク：今年の表へスクロール（今年より前を見ていても、後ろを見ていても）
-      ov.addEventListener('click', e => {
-        if (!e.target.closest('[data-ythome]')) return;
-        let t = years.querySelector(`[data-y="${thisYear}"]`);
-        if (!t) { first = Math.min(first, thisYear); years.innerHTML = ''; for (let y = first; y <= Math.max(last, thisYear); y++) years.insertAdjacentHTML('beforeend', html(y)); last = Math.max(last, thisYear); prev.textContent = `▲ ${first - 1}年を表示`; t = years.querySelector(`[data-y="${thisYear}"]`); }
-        box.scrollTo({ top: t.offsetTop - box.offsetTop - 4, behavior: 'smooth' });
-      });
-      fill();
+      // 家のマーク：今年の表へスクロール
+      ov.addEventListener('click', e => { if (e.target.closest('[data-ythome]')) goYear(thisYear, true); });
+      goYear(Math.min(Math.max(year, FIRST), LAST), false);
     },
     buttons: [{ label: '閉じる' }]
   });
