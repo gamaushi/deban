@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v46（2026/12/08）';
+const APP_VERSION = 'v47（2026/12/08）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -84,6 +84,8 @@ if (window.visualViewport) {
   const fitView = () => {
     const r = document.documentElement.style;
     r.setProperty('--vvh', vv.height + 'px'); r.setProperty('--vvt', vv.offsetTop + 'px');
+    // 横も、いま見えている範囲に合わせる（画面が横にずれていても、ポップアップが真ん中に出るように）
+    r.setProperty('--vvw', vv.width + 'px'); r.setProperty('--vvl', vv.offsetLeft + 'px');
   };
   vv.addEventListener('resize', fitView); vv.addEventListener('scroll', fitView); fitView();
 }
@@ -302,7 +304,7 @@ function kousokuItems(s, p) {
   const k = Kousoku.summary(data.kousoku || {}, ps, pe, dn);
   const it = (t, cls) => `<span class="${cls || ''}">${esc(t)}</span>`;
   const klink = `（<button class="paidlink" data-kl="${s.ym}">拘束時間リスト</button>）`;
-  if (!k.count) return today >= ps && today <= pe ? [`<span class="c-gray">未入力（「営収取込」で一緒に読み取れます）</span>`, `<span>${klink}</span>`] : null;
+  if (!k.count) return today >= ps && today <= pe ? [`<span class="c-gray" style="white-space:normal">未入力（「営収取込」で一緒に読み取れます）</span>`, `<span>${klink}</span>`] : null;
   const F = Kousoku.fmt, out = [];
   out.push(`<span><b>合計 ${F(k.total)}</b>／${F(k.limit)}${klink}</span>`);
   if (k.total > k.limit) out.push(it(`⚠ 上限を${F(k.total - k.limit)}超えています`, 'c-alert b'));
@@ -423,18 +425,32 @@ function showYearTable(year) {
         return `<td${c === cur ? ` style="font-weight:700;${mineCss}"` : ''}>${n}${n > base ? `<sup>+${n - base}</sup>` : ''}</td>`;
       }).join('') + '</tr>';
     }
-    return `<div class="ytframe"><div class="ytnav"><button id="ytPrev" aria-label="前の年">◀</button><b>${y}年</b><button id="ytNext" aria-label="次の年">▶</button></div>
-      <div class="ytwrap"><table class="yt"><thead><tr><th>月</th>${cols.map(c => `<th${c === cur ? ` style="color:#7A1F44;background:${PC[c]}"` : ''}>${c === DAILY_NIGHT ? '日勤<br>夜勤' : c + '班'}</th>`).join('')}</tr></thead>
+    const home = y !== dYear(todayIso()) ? `<button class="ythome" data-ythome aria-label="今年へ戻る">${HOME_SVG}</button>` : '<span class="ytnow">今年</span>';
+    return `<div class="ytframe" data-y="${y}"><table class="yt"><colgroup><col class="ym"><col><col><col><col><col><col></colgroup><thead>
+      <tr class="ytband"><th colspan="7"><b>${y}年</b>${home}</th></tr>
+      <tr class="ythead"><th>月</th>${cols.map(c => `<th${c === cur ? ` style="color:#7A1F44;background:${PC[c]}"` : ''}>${c === DAILY_NIGHT ? '日勤<br>夜勤' : c + '班'}</th>`).join('')}</tr></thead>
       <tbody>${rows}</tbody>
-      <tfoot><tr><th>計</th>${cols.map(c => `<td>${tot[c]}</td>`).join('')}</tr></tfoot></table></div></div>
-      <div class="ytnote">※ 月は給料の月（前の月の19日〜その月の18日）です。日勤・夜勤は土日祝を除いた日数です。<br>※ 右上の <b style="color:#B45309">+1</b> は責任出番（隔日11回・1月と5月は10回、日勤・夜勤22回・1月と5月は20回）を超える分（公出）です。</div>`;
+      <tfoot><tr><th>計</th>${cols.map(c => `<td>${tot[c]}</td>`).join('')}</tr></tfoot></table></div>`;
   };
-  let y = year;
+  // 前の年から5年先までを一度に並べ、開いた時は今年の表を一番上にする
+  const thisYear = dYear(todayIso()), FIRST = thisYear - 1, LAST = thisYear + 5;
+  const note = `<div class="ytnote">※ 月は給料の月（前の月の19日〜その月の18日）です。日勤・夜勤は土日祝を除いた日数です。右上の <b style="color:#B45309">+1</b> は責任出番（隔日11回・1月と5月は10回、日勤・夜勤22回・1月と5月は20回）を超える分（公出）です。</div>`;
+  let all = ''; for (let y = FIRST; y <= LAST; y++) all += html(y);
   openDialog({
-    title: '年間出番表', body: '<div id="ytBody"></div>',
+    title: `年間出番表<span class="ytrange">（${FIRST}〜${LAST}年）</span><button class="paidlink ytjump" data-ytnote aria-label="注意書きへ">※注</button>`,
+    body: `<div id="ytYears">${all}</div><div class="ytlimit">表示は${LAST}年（5年先）までです。<br>先の年の日勤・夜勤の日数は、祝日が正式に決まる前の見込みです。</div>${note}`,
     onMount: ov => {
-      const draw = () => { ov.querySelector('#ytBody').innerHTML = html(y); ov.querySelector('#ytPrev').onclick = () => { y--; draw(); }; ov.querySelector('#ytNext').onclick = () => { y++; draw(); }; };
-      draw();
+      const box = ov.querySelector('.db');
+      const goYear = (y, smooth) => {
+        const t = ov.querySelector(`.ytframe[data-y="${y}"]`); if (!t) return;
+        const top = t.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 4;
+        box.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
+      };
+      // 家のマーク：今年の表へスクロール
+      ov.addEventListener('click', e => { if (e.target.closest('[data-ythome]')) goYear(thisYear, true); });
+      // 見出しの横の「※注」：一番下の注意書きまでスクロール
+      ov.querySelector('[data-ytnote]').onclick = () => box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+      goYear(Math.min(Math.max(year, FIRST), LAST), false);
     },
     buttons: [{ label: '閉じる' }]
   });
