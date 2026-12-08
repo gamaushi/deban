@@ -407,22 +407,27 @@ function showYearTable(year) {
   const count = (ym, c) => c === DAILY_NIGHT
     ? Shift.datesOf(ym).filter(d => dow(d) !== 0 && dow(d) !== 6 && !Holidays.isHoliday(d)).length
     : Shift.shiftDaysInPeriod(ym, c).length;
-  const colBg = c => { const k = Shift.PATTERN_COLORS[c]; return `linear-gradient(${k}66, ${k}CC)`; };   // 班の色を薄く
+  const PC = Shift.PATTERN_COLORS;
+  // 1本の行の中で、左から日勤・夜勤 → 1班 → … → 5班 の色へなめらかに変わるグラデーション
+  const rowBg = `linear-gradient(90deg, #F1F4F7 0 15%, ${PC[DAILY_NIGHT]} 22%, ${PC['1']} 36%, ${PC['2']} 50%, ${PC['3']} 64%, ${PC['4']} 78%, ${PC['5']} 93%)`;
+  // 自分の列の両側の線（班の色を濃くしたもの）
+  const LINE = { [DAILY_NIGHT]: '#E0A050', '1': '#E58BC0', '2': '#A98BE0', '3': '#4FB8CC', '4': '#6CC07E', '5': '#C2C24E' };
+  const mineCss = cols.includes(cur) ? `box-shadow: inset 2px 0 0 ${LINE[cur]}, inset -2px 0 0 ${LINE[cur]};` : '';
   const html = y => {
     const tot = Object.fromEntries(cols.map(c => [c, 0]));
     let rows = '';
     for (let m = 1; m <= 12; m++) {
       const ym = YM(y, m), ps = Shift.periodStart(ym), pe = Shift.periodEnd(ym);
-      rows += `<tr${ym === nowYm ? ' class="now"' : ''}><th>${m}月<small>${dMonth(ps)}/${dDay(ps)}〜<br>${dMonth(pe)}/${dDay(pe)}</small></th>` + cols.map(c => {
+      rows += `<tr${ym === nowYm ? ' class="now"' : ''} style="background:${rowBg}"><th>${m}月<small>${dMonth(ps)}/${dDay(ps)}〜<wbr>${dMonth(pe)}/${dDay(pe)}</small></th>` + cols.map(c => {
         const n = count(ym, c), base = Shift.baseLimit(m, c === DAILY_NIGHT); tot[c] += n;
-        return `<td class="${c === cur ? 'mine' : ''}"${c === cur ? ` style="background:${colBg(c)}"` : ''}>${n}${n > base ? `<br><small class="ex">+${n - base}</small>` : ''}</td>`;
+        return `<td${c === cur ? ` style="font-weight:700;${mineCss}"` : ''}>${n}${n > base ? `<sup>+${n - base}</sup>` : ''}</td>`;
       }).join('') + '</tr>';
     }
-    return `<div class="ytnav"><button id="ytPrev">◀ ${y - 1}</button><b>${y}年</b><button id="ytNext">${y + 1} ▶</button></div>
-      <div class="ytwrap"><table class="yt"><thead><tr><th>給料<br>の月</th>${cols.map(c => `<th class="col"><span style="background:${colBg(c)}">${c === DAILY_NIGHT ? '日勤<br>夜勤' : c + '班'}</span></th>`).join('')}</tr></thead>
+    return `<div class="ytframe"><div class="ytnav"><button id="ytPrev" aria-label="前の年">◀</button><b>${y}年</b><button id="ytNext" aria-label="次の年">▶</button></div>
+      <div class="ytwrap"><table class="yt"><thead><tr><th>月</th>${cols.map(c => `<th${c === cur ? ` style="color:#7A1F44;background:${PC[c]}"` : ''}>${c === DAILY_NIGHT ? '日勤<br>夜勤' : c + '班'}</th>`).join('')}</tr></thead>
       <tbody>${rows}</tbody>
-      <tfoot><tr><th>合計</th>${cols.map(c => `<td>${tot[c]}</td>`).join('')}</tr></tfoot></table></div>
-      <div class="ytnote">※ 給料の月は、前の月の19日〜その月の18日です。日勤・夜勤は土日祝を除いた日数です。<br>※ <span class="ex" style="font-size:11px;padding:0 4px;border-radius:8px;background:linear-gradient(#FFF4E0,#FFDDB0);color:#B45309;font-weight:700">+1</span> は責任出番（隔日11回・1月と5月は10回、日勤・夜勤22回・1月と5月は20回）を超える分（公出）です。</div>`;
+      <tfoot><tr><th>計</th>${cols.map(c => `<td>${tot[c]}</td>`).join('')}</tr></tfoot></table></div></div>
+      <div class="ytnote">※ 月は給料の月（前の月の19日〜その月の18日）です。日勤・夜勤は土日祝を除いた日数です。<br>※ 右上の <b style="color:#B45309">+1</b> は責任出番（隔日11回・1月と5月は10回、日勤・夜勤22回・1月と5月は20回）を超える分（公出）です。</div>`;
   };
   let y = year;
   openDialog({
