@@ -84,6 +84,8 @@ if (window.visualViewport) {
   const fitView = () => {
     const r = document.documentElement.style;
     r.setProperty('--vvh', vv.height + 'px'); r.setProperty('--vvt', vv.offsetTop + 'px');
+    // 横も、いま見えている範囲に合わせる（画面が横にずれていても、ポップアップが真ん中に出るように）
+    r.setProperty('--vvw', vv.width + 'px'); r.setProperty('--vvl', vv.offsetLeft + 'px');
   };
   vv.addEventListener('resize', fitView); vv.addEventListener('scroll', fitView); fitView();
 }
