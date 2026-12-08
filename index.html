@@ -157,6 +157,14 @@ textarea.memo::placeholder, #rev::placeholder { color: #BBB; }
 .pen-amt { margin-top: -2px; }
 .pen-b { flex: none; white-space: nowrap; }
 .nw { white-space: nowrap; }
+/* 年間出番表 */
+table.yt th, table.yt td { text-align: center; padding: 3px 1px; line-height: 1.2; }
+table.yt td { font-size: 14px; }
+table.yt th small { display: block; font-size: 10px; font-weight: 400; color: #777; white-space: nowrap; }
+table.yt .ex { display: block; font-size: 11px; color: var(--orange); font-weight: 700; }
+table.yt .mine { background: #FFF4D6; font-weight: 700; }
+table.yt tr.now th, table.yt tr.now td { box-shadow: inset 0 2px 0 var(--blue), inset 0 -2px 0 var(--blue); }
+table.yt tr.sum th, table.yt tr.sum td { font-weight: 700; background: var(--label-bg); }
 /* 拘束時間リスト */
 .klhead { font-size: 15px; padding: 2px 0 4px; }
 .klsub { font-size: 14px; font-weight: 400; color: #555; }
@@ -298,7 +306,7 @@ table.rt th { background: var(--label-bg); text-align: center; }
 <div id="settingView" class="view" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <!-- ?v= は版の番号。更新するたびに sw.js の VERSION・app.js の APP_VERSION と同じ番号にそろえる（ブラウザが古い app.js を使い続けないように） -->
-<script src="logic.js?v=45"></script>
-<script src="app.js?v=45"></script>
+<script src="logic.js?v=46"></script>
+<script src="app.js?v=46"></script>
 </body>
 </html>
