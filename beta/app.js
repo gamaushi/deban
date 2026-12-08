@@ -407,6 +407,7 @@ function showYearTable(year) {
   const count = (ym, c) => c === DAILY_NIGHT
     ? Shift.datesOf(ym).filter(d => dow(d) !== 0 && dow(d) !== 6 && !Holidays.isHoliday(d)).length
     : Shift.shiftDaysInPeriod(ym, c).length;
+  const colBg = c => { const k = Shift.PATTERN_COLORS[c]; return `linear-gradient(${k}66, ${k}CC)`; };   // 班の色を薄く
   const html = y => {
     const tot = Object.fromEntries(cols.map(c => [c, 0]));
     let rows = '';
@@ -414,13 +415,14 @@ function showYearTable(year) {
       const ym = YM(y, m), ps = Shift.periodStart(ym), pe = Shift.periodEnd(ym);
       rows += `<tr${ym === nowYm ? ' class="now"' : ''}><th>${m}月<small>${dMonth(ps)}/${dDay(ps)}〜<br>${dMonth(pe)}/${dDay(pe)}</small></th>` + cols.map(c => {
         const n = count(ym, c), base = Shift.baseLimit(m, c === DAILY_NIGHT); tot[c] += n;
-        return `<td class="${c === cur ? 'mine' : ''}">${n}${n > base ? `<small class="ex">+${n - base}</small>` : ''}</td>`;
+        return `<td class="${c === cur ? 'mine' : ''}"${c === cur ? ` style="background:${colBg(c)}"` : ''}>${n}${n > base ? `<br><small class="ex">+${n - base}</small>` : ''}</td>`;
       }).join('') + '</tr>';
     }
-    return `<div class="hrow" style="justify-content:space-between;margin-bottom:4px"><button class="btn ghost" id="ytPrev">◀ ${y - 1}年</button><b style="font-size:17px">${y}年</b><button class="btn ghost" id="ytNext">${y + 1}年 ▶</button></div>
-      <div style="overflow-x:auto"><table class="rt yt"><tr><th>給料<br>の月</th>${cols.map(c => `<th class="${c === cur ? 'mine' : ''}">${c === DAILY_NIGHT ? '日勤<br>夜勤' : c + '班'}</th>`).join('')}</tr>${rows}
-      <tr class="sum"><th>合計</th>${cols.map(c => `<td class="${c === cur ? 'mine' : ''}">${tot[c]}</td>`).join('')}</tr></table></div>
-      <div style="font-size:12px;color:#666;margin-top:4px">※ 給料の月は、前の月の19日〜その月の18日です。日勤・夜勤は土日祝を除いた日数です。<br>※「+1」は責任出番（隔日は11回・1月と5月は10回、日勤・夜勤は22回・1月と5月は20回）を超える分（公出）です。</div>`;
+    return `<div class="ytnav"><button id="ytPrev">◀ ${y - 1}</button><b>${y}年</b><button id="ytNext">${y + 1} ▶</button></div>
+      <div class="ytwrap"><table class="yt"><thead><tr><th>給料<br>の月</th>${cols.map(c => `<th class="col"><span style="background:${colBg(c)}">${c === DAILY_NIGHT ? '日勤<br>夜勤' : c + '班'}</span></th>`).join('')}</tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot><tr><th>合計</th>${cols.map(c => `<td>${tot[c]}</td>`).join('')}</tr></tfoot></table></div>
+      <div class="ytnote">※ 給料の月は、前の月の19日〜その月の18日です。日勤・夜勤は土日祝を除いた日数です。<br>※ <span class="ex" style="font-size:11px;padding:0 4px;border-radius:8px;background:linear-gradient(#FFF4E0,#FFDDB0);color:#B45309;font-weight:700">+1</span> は責任出番（隔日11回・1月と5月は10回、日勤・夜勤22回・1月と5月は20回）を超える分（公出）です。</div>`;
   };
   let y = year;
   openDialog({
