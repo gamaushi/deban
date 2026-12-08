@@ -302,7 +302,7 @@ function kousokuItems(s, p) {
   const k = Kousoku.summary(data.kousoku || {}, ps, pe, dn);
   const it = (t, cls) => `<span class="${cls || ''}">${esc(t)}</span>`;
   const klink = `（<button class="paidlink" data-kl="${s.ym}">拘束時間リスト</button>）`;
-  if (!k.count) return today >= ps && today <= pe ? [`<span class="c-gray">未入力（「営収取込」で一緒に読み取れます）</span>`, `<span>${klink}</span>`] : null;
+  if (!k.count) return today >= ps && today <= pe ? [`<span class="c-gray" style="white-space:normal">未入力（「営収取込」で一緒に読み取れます）</span>`, `<span>${klink}</span>`] : null;
   const F = Kousoku.fmt, out = [];
   out.push(`<span><b>合計 ${F(k.total)}</b>／${F(k.limit)}${klink}</span>`);
   if (k.total > k.limit) out.push(it(`⚠ 上限を${F(k.total - k.limit)}超えています`, 'c-alert b'));
@@ -424,7 +424,7 @@ function showYearTable(year) {
       }).join('') + '</tr>';
     }
     const home = y !== dYear(todayIso()) ? `<button class="ythome" data-ythome aria-label="今年へ戻る">${HOME_SVG}</button>` : '<span class="ytnow">今年</span>';
-    return `<div class="ytframe" data-y="${y}"><table class="yt"><thead>
+    return `<div class="ytframe" data-y="${y}"><table class="yt"><colgroup><col class="ym"><col><col><col><col><col><col></colgroup><thead>
       <tr class="ytband"><th colspan="7"><b>${y}年</b>${home}</th></tr>
       <tr class="ythead"><th>月</th>${cols.map(c => `<th${c === cur ? ` style="color:#7A1F44;background:${PC[c]}"` : ''}>${c === DAILY_NIGHT ? '日勤<br>夜勤' : c + '班'}</th>`).join('')}</tr></thead>
       <tbody>${rows}</tbody>
