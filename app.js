@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v50（2026/12/10）';
+const APP_VERSION = 'v51（2026/12/10）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -439,7 +439,7 @@ function showYearTable(year) {
   let all = ''; for (let y = FIRST; y <= LAST; y++) all += html(y);
   openDialog({
     title: `年間出番表<span class="ytrange">（${FIRST}〜${LAST}年）</span><button class="paidlink chip ytjump" data-ytnote aria-label="注意書きへ">※注</button>`,
-    body: `<div id="ytYears">${all}</div><div class="ytlimit">表示は${LAST}年（5年先）までです。<br>先の年の日勤・夜勤の日数は、祝日が正式に決まる前の見込みです。</div>${note}`,
+    body: `<div id="ytYears">${all}</div><div class="ytlimit">表示は${LAST}年（5年先）までです。<br>先の年の祝日は、今の法律で計算しています。</div>${note}`,
     onMount: ov => {
       const box = ov.querySelector('.db');
       const goYear = (y, smooth) => {
