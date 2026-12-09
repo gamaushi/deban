@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v48（2026/12/08）';
+const APP_VERSION = 'v49（2026/12/09）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -1114,7 +1114,7 @@ function rateTable(kind) {
   const title = nik ? '日勤歩率表' : kind === 'yakin' ? '夜勤歩率表' : '歩率表（隔日）';
   const low = nik ? `責任出番に届かない営収は旧52.00%。旧33万未満（責任10回で30万以上）・新37.95万未満は${Salary.RATES_NIKKIN[0].toFixed(2)}%`
     : '責任出番に届かない営収は旧52.00%。旧33万未満（責任10回で30万以上）・新37.95万未満は48.00%';
-  openDialog({ title, body: `<div class="sub">${low}</div><div style="overflow-x:auto"><table class="rt"><tr><th>旧賃金 営収</th><th>新賃金 営収</th><th>歩率</th></tr>${rows}</table></div>`, buttons: [{ label: '閉じる', cls: '' }] });
+  openDialog({ title, body: `<div class="sub">${low}</div><div class="sthead" style="overflow-x:auto"><table class="rt"><tr><th>旧賃金 営収</th><th>新賃金 営収</th><th>歩率</th></tr>${rows}</table></div>`, buttons: [{ label: '閉じる', cls: '' }] });
 }
 
 // ===== 設定 =====
@@ -1478,7 +1478,7 @@ function confirmRevenueImport(rows) {
   }
   const body = (guessYm ? `<div style="background:#FFF4E5;border:1px solid #F0A03C;border-radius:8px;padding:8px;font-size:14px">⚠️ 読み取った日付は、すべて${ymJp(revenueYm)}分の期間外です。<b>${ymJp(guessYm)}分</b>のリストではありませんか？<div style="margin-top:6px"><button class="btn" id="rvRetry" style="background:#7B1FA2">${ymJp(guessYm)}分として取り込む</button></div></div>` : '') +
     `<div style="font-size:13px;color:#555">チェックした行を取り込みます。金額や拘束時間が違う時は直してから取り込んでください。</div>
-    <div style="overflow-x:auto"><table class="rt rvt"><tr><th></th><th>日付</th><th>売上</th><th style="font-size:12px">拘束時間</th><th style="font-size:12px">今の値</th></tr>
+    <div class="sthead" style="overflow-x:auto"><table class="rt rvt"><tr><th></th><th>日付</th><th>売上</th><th style="font-size:12px">拘束時間</th><th style="font-size:12px">今の値</th></tr>
     ${items.map((x, i) => `<tr${x.lock ? ' style="opacity:.5"' : ''}><td><input type="checkbox" data-i="${i}" ${x.on ? 'checked' : ''}${x.lock ? ' disabled' : ''}></td>
       <td style="white-space:nowrap;text-align:center">${dMonth(x.date)}/${dDay(x.date)}<br>(${WEEK[dow(x.date)]})${x.offDay && !x.out ? '<br><span style="font-size:11px;color:#C2670A">出番日以外</span>' : ''}</td>
       <td><input class="inp rvamt" data-i="${i}" inputmode="numeric" value="${x.amount === null ? '' : x.amount}" style="width:4.6em;text-align:right;padding:4px 3px"${x.lock ? ' disabled' : ''}></td>
