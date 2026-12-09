@@ -21,6 +21,8 @@
   --grid: #CEDDE2; --label-bg: #EFF8FF; --week-line: #B0C4DE;
   --sun: #E00000; --sat: #0050E0; --today: #008000; --orange: #CC6600; --red: #CC0000; --green: #008000; --amber: #FF6600;
   --c-revenue: #D8BFD8; --c-work: #E6E6FA; --c-paid: #FFE6E6; --c-absent: #FFCCCC;
+  /* 日勤・夜勤のカレンダーのマスの色（上の帯と同じ水色の系統）：出＝薄い水色、営収が入った日＝水色、有給＝ピンク、欠勤＝赤っぽいピンク */
+  --dn-work: #E3F0FB; --dn-revenue: #B9DBF5; --dn-paid: #D6EDBE; --dn-absent: #FFCFE0;
   --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px);
   color-scheme: only light;   /* ブラウザのナイトモード（自動で暗くする機能）を止める */
@@ -334,7 +336,7 @@ table.rt th { background: var(--label-bg); text-align: center; }
 <div id="settingView" class="view" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <!-- ?v= は版の番号。更新するたびに sw.js の VERSION・app.js の APP_VERSION と同じ番号にそろえる（ブラウザが古い app.js を使い続けないように） -->
-<script src="logic.js?v=49"></script>
-<script src="app.js?v=49"></script>
+<script src="logic.js?v=50"></script>
+<script src="app.js?v=50"></script>
 </body>
 </html>
