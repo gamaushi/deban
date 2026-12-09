@@ -188,7 +188,7 @@ table.yt tfoot th, table.yt tfoot td { color: var(--band-ink); font-weight: 700;
 .ytlimit { text-align: center; font-size: 13px; color: var(--band-ink); background: #EAF4FD; border: 1px solid #C9E0F4; border-radius: 8px; padding: 6px 8px; line-height: 1.5; }
 @media (max-width: 350px) { table.yt th, table.yt td { font-size: calc(14px * var(--k)); } }
 /* 拘束時間リスト */
-.klhead { font-size: 15px; padding: 2px 0 4px; }
+.klhead { font-size: 15px; padding: 4px 0 4px; position: sticky; top: -4px; z-index: 2; background: #fff; border-bottom: 1px solid #E3E8EE; }   /* 合計の行は上に残す */
 .klsub { font-size: 14px; font-weight: 400; color: #555; }
 .kllist { border-top: 1px solid #E3E8EE; }
 .klrow { display: grid; grid-template-columns: 4.6em 1fr 5.2em; grid-template-areas: "d w i" "n n n"; align-items: center; column-gap: 6px; padding: 5px 2px; border-bottom: 1px solid #E3E8EE; }
@@ -264,6 +264,12 @@ table.yt tfoot th, table.yt tfoot td { color: var(--band-ink); font-weight: 700;
 table.rt { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
 table.rt th, table.rt td { border: 1px solid #DDE5EC; padding: 3px 6px; text-align: right; }
 table.rt th { background: var(--label-bg); text-align: center; }
+/* 長い表（歩率表・営収取込の確認）は、表の中をスクロールしても見出しの行を上に残す */
+.sthead { min-height: 0; }
+.sthead table.rt { border-collapse: separate; border-spacing: 0; }
+.sthead table.rt td, .sthead table.rt th { border-width: 0 1px 1px 0; }
+.sthead table.rt tr > :first-child { border-left-width: 1px; }
+.sthead table.rt tr:first-child th { position: sticky; top: 0; z-index: 1; border-top-width: 1px; box-shadow: 0 1px 0 #C9D6E3; }
 
 /* ===== ダイアログ ===== */
 .ov { position: fixed; left: var(--vvl, 0px); width: var(--vvw, 100%); top: var(--vvt, 0px); height: var(--vvh, 100%); background: rgba(0,0,0,.45); z-index: 50; display: flex; align-items: center; justify-content: center;
@@ -328,7 +334,7 @@ table.rt th { background: var(--label-bg); text-align: center; }
 <div id="settingView" class="view" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <!-- ?v= は版の番号。更新するたびに sw.js の VERSION・app.js の APP_VERSION と同じ番号にそろえる（ブラウザが古い app.js を使い続けないように） -->
-<script src="logic.js?v=48"></script>
-<script src="app.js?v=48"></script>
+<script src="logic.js?v=49"></script>
+<script src="app.js?v=49"></script>
 </body>
 </html>
