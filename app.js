@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v49（2026/12/09）';
+const APP_VERSION = 'v50（2026/12/10）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -264,10 +264,11 @@ function setPattern(p) {
 // ===== カレンダー =====
 function valueColor(v, dn) {
   const n = Values.norm(v);
-  if (Values.isRevenue(v)) return 'var(--c-revenue)';
-  if (dn && n === '出') return 'var(--c-work)';
-  if (n === '有給' || n === '有休' || n === '公出消') return 'var(--c-paid)';
-  if (n === '欠勤') return 'var(--c-absent)';
+  const c = dn ? '--dn-' : '--c-';   // 日勤・夜勤は水色系の別の色
+  if (Values.isRevenue(v)) return `var(${c}revenue)`;
+  if (dn && n === '出') return 'var(--dn-work)';
+  if (n === '有給' || n === '有休' || n === '公出消') return `var(${c}paid)`;
+  if (n === '欠勤') return `var(${c}absent)`;
   return null;
 }
 const shortValue = v => Values.isRevenue(v) ? yen(Values.revenue(v)) : v;
@@ -282,7 +283,7 @@ function cellHtml(d, led, red, marks, today, simple) {
   const work = Values.isRevenue(value) || n === '出' || n === '出変';
   const off = n === '休' || n === '休み' || n === '欠勤' || Values.isPaid(value) || n === '公出消';
   const bg = simple
-    ? (dn ? (work ? 'var(--c-work)' : '#fff') : ((Shift.isShiftDay(d, p) && !off) || work ? Shift.PATTERN_COLORS[p] : '#fff'))
+    ? (dn ? (work ? 'var(--dn-work)' : '#fff') : ((Shift.isShiftDay(d, p) && !off) || work ? Shift.PATTERN_COLORS[p] : '#fff'))
     : dn ? (valueColor(value, true) || '#fff') : (Shift.isShiftDay(d, p) ? Shift.PATTERN_COLORS[p] : '#fff');
   const dnCls = ['dn', closing ? 'cl' : '', hol ? 'hol' : '', d === today ? 'td' : '', w === 0 ? 'su' : '', w === 6 ? 'sa' : ''].join(' ');
   const wx = Weather.data[d]; const wxIcon = wx ? Weather.icon(wx.code) : '';
