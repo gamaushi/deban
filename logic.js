@@ -595,10 +595,51 @@ const Backup = {
 
 // ===== 拘束時間（「16:09」の形で日ごとに保存。給料と同じ締め期間で集計する）=====
 const Kousoku = {
-  LIMIT_KAKUJITSU: 252 * 60,    // 隔日勤務の1か月の上限（分）
-  LIMIT_NIKKIN: 280 * 60,       // 日勤・夜勤の1か月の上限（分）
+  LIMIT_KAKUJITSU: 262 * 60,    // 隔日勤務の1か月の上限（分）
+  LIMIT_NIKKIN: 288 * 60,       // 日勤・夜勤の1か月の上限（分）
   ONCE_KAKUJITSU: 22 * 60,      // 隔日勤務 1回（2暦日）の上限
-  ONCE_NIKKIN: 15 * 60,         // 日勤・夜勤 1回の上限
+  ONCE_NIKKIN: 15 * 60,         // 日勤・夜勤 1回の上限（延長したときの上限）
+  BASE_NIKKIN: 13 * 60,         // 日勤・夜勤 1回の基本（13時間以内。延長は15時間まで）
+  LONG_NIKKIN: 14 * 60,         // 日勤・夜勤 14時間超えは週3回までが目安
+  LONG_PER_WEEK: 3,
+  AVG_KAKUJITSU: 21 * 60,       // 隔日勤務 2回の平均の上限（1回あたり21時間）
+  NEAR_DAYS: 10,                // この日数より離れた記録は「前・次の出番」とみなさない（入力もれの間をまたがない）
+  /**
+   * 1回ごとのチェック（厚労省の改善基準告示 2024年4月〜）。日付 → [{ level: 'red'|'orange', text }] を返す
+   * 日勤・夜勤：13時間超え（延長）、15時間超え、14時間超えが同じ週（日〜土）に4回目以上
+   * 隔日：22時間超え、前の出番・次の出番のどちらとの平均も21時間超え。次がまだなら、前との平均が21時間超えの時に次回の目安を出す
+   */
+  checks(store, dailyNight) {
+    const list = Object.keys(store).sort().map(d => ({ d, m: Kousoku.parse(store[d]) })).filter(x => x.m !== null);
+    const out = {}, add = (d, level, text) => (out[d] = out[d] || []).push({ level, text });
+    const H = m => Kousoku.fmt(m);
+    if (dailyNight) {
+      const week = {};
+      for (const x of list) {
+        if (x.m > Kousoku.ONCE_NIKKIN) add(x.d, 'red', '15時間超え');
+        else if (x.m > Kousoku.BASE_NIKKIN) add(x.d, 'orange', '13時間超え（延長）');
+        if (x.m > Kousoku.LONG_NIKKIN) {
+          const w = addDays(x.d, -dow(x.d));
+          week[w] = (week[w] || 0) + 1;
+          if (week[w] > Kousoku.LONG_PER_WEEK) add(x.d, 'red', `14時間超えが週${week[w]}回目`);
+        }
+      }
+    } else {
+      const A = Kousoku.AVG_KAKUJITSU, near = (a, b) => toEpoch(b) - toEpoch(a) <= Kousoku.NEAR_DAYS;
+      list.forEach((x, i) => {
+        if (x.m > Kousoku.ONCE_KAKUJITSU) add(x.d, 'red', '22時間超え');
+        const p = i > 0 && near(list[i - 1].d, x.d) ? list[i - 1] : null;
+        const n = i < list.length - 1 && near(x.d, list[i + 1].d) ? list[i + 1] : null;
+        const overP = p && p.m + x.m > 2 * A, overN = n && x.m + n.m > 2 * A;
+        if (p && n) { if (overP && overN) add(x.d, 'red', '2回平均21時間超え'); }
+        else if (p && overP) {
+          // 次の出番がまだ：前との平均が21時間超えなら、次回の目安を出す（前の記録がない時は判断しない）
+          add(x.d, 'orange', `前回と平均21時間超え（次回${H(Math.max(0, 2 * A - x.m))}以内に）`);
+        }
+      });
+    }
+    return out;
+  },
   /** 「16:09」「1609」「16時09分」「16.09」などを分にする。読めなければ null */
   parse(t) {
     const x = String(t == null ? '' : t).normalize('NFKC').replace(/\s/g, '');
@@ -623,13 +664,15 @@ const Kousoku = {
     const days = Object.keys(store).filter(d => d >= start && d <= end).sort();
     let total = 0, count = 0, max = 0, maxDay = null; const overOnce = [];
     const once = dailyNight ? Kousoku.ONCE_NIKKIN : Kousoku.ONCE_KAKUJITSU;
+    const all = Kousoku.checks(store, dailyNight), checks = {};   // 前後の出番は締め期間をまたいで見る
     for (const d of days) {
       const m = Kousoku.parse(store[d]); if (m === null) continue;
       total += m; count++;
       if (m > max) { max = m; maxDay = d; }
       if (m > once) overOnce.push(d);
+      if (all[d]) checks[d] = all[d];
     }
-    return { total, count, avg: count ? Math.round(total / count) : 0, max, maxDay, overOnce, last: days.length ? days[days.length - 1] : null,
+    return { total, count, avg: count ? Math.round(total / count) : 0, max, maxDay, overOnce, checks, last: days.length ? days[days.length - 1] : null,
       limit: dailyNight ? Kousoku.LIMIT_NIKKIN : Kousoku.LIMIT_KAKUJITSU, once };
   }
 };
