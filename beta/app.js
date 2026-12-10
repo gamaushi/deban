@@ -41,6 +41,7 @@ function ledger() {
   return ledgerCache;
 }
 function update(nd, opts) {
+  nd = dropOffKousoku(nd);   // 有給・欠勤にした日の拘束時間は自動で消す
   data = nd; ledgerCache = null;
   if (!lsSet(LS_DATA, JSON.stringify(Store.toJson(data))) && !saveWarned) {
     saveWarned = true;
@@ -495,15 +496,17 @@ function showKousokuList(ym) {
       <span class="klnote" data-n="${x.d}"></span></div>`).join('') || '<div style="padding:10px 0;color:#666">この期間には出番の日がありません。</div>'}</div>`;
   const recalc = ov => {
     let total = 0, cnt = 0, bad = 0;
-    // 1回ごとのチェックは、打ちかけの値も入れた全部の記録で計算する（前後の出番は期間外も見る）
+    // 1回ごとのチェックは、画面の値も入れた全部の記録で計算する（前後の出番は期間外も見る）
+    // 打っている途中（数字が4つそろう前）の行は、まだ前の値のままとして扱う
     const cur = Object.assign({}, ks);
-    ov.querySelectorAll('.klin').forEach(el => { const m = Kousoku.parse(el.value.trim()); if (m === null) delete cur[el.dataset.d]; else cur[el.dataset.d] = Kousoku.fmt(m); });
+    ov.querySelectorAll('.klin').forEach(el => { if (typingTime(el)) return; const m = Kousoku.parse(el.value.trim()); if (m === null) delete cur[el.dataset.d]; else cur[el.dataset.d] = Kousoku.fmt(m); });
     const chk = Kousoku.checks(cur, dn);
     ov.querySelectorAll('.klin').forEach(el => {
       const t = el.value.trim(), m = Kousoku.parse(t), note = ov.querySelector(`[data-n="${el.dataset.d}"]`);
       const typing = typingTime(el);
       el.classList.toggle('err', !!t && m === null && !typing);
       note.textContent = ''; note.className = 'klnote';
+      if (typing) { const o = Kousoku.parse(ks[el.dataset.d]); if (o !== null) { total += o; cnt++; } return; }   // 打っている途中は判定を出さない
       if (!t) { note.textContent = el.dataset.d <= today ? '未入力' : ''; note.classList.add('gray'); return; }
       if (m === null) { bad++; if (!typing) { note.textContent = '形が違います'; note.classList.add('red'); } return; }
       total += m; cnt++;

@@ -533,6 +533,19 @@ const Store = {
   }
 };
 
+/** 有給・欠勤の日の拘束時間を消す（隔日は sales と kousoku、日勤・夜勤は dailyNight と kousokuDN）。変わらなければ同じ data を返す */
+function dropOffKousoku(data) {
+  let out = data;
+  for (const [vk, kk] of [['sales', 'kousoku'], ['dailyNight', 'kousokuDN']]) {
+    const ks = data[kk] || {}, vs = data[vk] || {};
+    const gone = Object.keys(ks).filter(d => Values.isPaid(vs[d]) || Values.isAbsent(vs[d]));
+    if (!gone.length) continue;
+    const nk = Object.assign({}, ks); for (const d of gone) delete nk[d];
+    out = Object.assign({}, out, { [kk]: nk });
+  }
+  return out;
+}
+
 // ===== バックアップ（Web版 cal.cgi と同じ形式）=====
 const Backup = {
   export(data) {
@@ -764,5 +777,5 @@ const RevenueList = {
 
 if (typeof module !== 'undefined') module.exports = {
   iso, toEpoch, fromEpoch, addDays, dow, parseDate, YM, ymY, ymM, ymOf, atDay, monthLen, ymStr, parseYm,
-  Values, Holidays, DAILY_NIGHT, Shift, PaidLeave, Ledger, Salary, Pension, Store, Backup, RevenueList, Kousoku
+  Values, Holidays, DAILY_NIGHT, Shift, PaidLeave, Ledger, Salary, Pension, Store, Backup, RevenueList, Kousoku, dropOffKousoku
 };
