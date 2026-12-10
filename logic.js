@@ -533,17 +533,22 @@ const Store = {
   }
 };
 
-/** 有給・欠勤の日の拘束時間を消す（隔日は sales と kousoku、日勤・夜勤は dailyNight と kousokuDN）。変わらなければ同じ data を返す */
+/**
+ * 乗務しない日（有給・有休・欠勤・休・休み）の拘束時間を消す（隔日は sales と kousoku、日勤・夜勤は dailyNight と kousokuDN）。
+ * 出・出変・空欄・営収の日は残す。{ data, removed: [{ d, t }] } を返し、消すものがなければ data はそのまま
+ */
+const isOffValue = v => Values.isPaid(v) || Values.isAbsent(v) || ['休', '休み'].includes(Values.norm(v == null ? '' : v));
 function dropOffKousoku(data) {
-  let out = data;
+  let out = data; const removed = [];
   for (const [vk, kk] of [['sales', 'kousoku'], ['dailyNight', 'kousokuDN']]) {
     const ks = data[kk] || {}, vs = data[vk] || {};
-    const gone = Object.keys(ks).filter(d => Values.isPaid(vs[d]) || Values.isAbsent(vs[d]));
+    const gone = Object.keys(ks).filter(d => vs[d] != null && isOffValue(vs[d]));
     if (!gone.length) continue;
-    const nk = Object.assign({}, ks); for (const d of gone) delete nk[d];
+    const nk = Object.assign({}, ks); for (const d of gone) { removed.push({ d, t: ks[d] }); delete nk[d]; }
     out = Object.assign({}, out, { [kk]: nk });
   }
-  return out;
+  removed.sort((a, b) => a.d < b.d ? -1 : 1);
+  return { data: out, removed };
 }
 
 // ===== バックアップ（Web版 cal.cgi と同じ形式）=====

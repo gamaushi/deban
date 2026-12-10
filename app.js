@@ -41,7 +41,12 @@ function ledger() {
   return ledgerCache;
 }
 function update(nd, opts) {
-  nd = dropOffKousoku(nd);   // 有給・欠勤にした日の拘束時間は自動で消す
+  // 乗務しない日（有給・欠勤・休）にした日の拘束時間は自動で消し、消したことを知らせる
+  const off = dropOffKousoku(nd); nd = off.data;
+  if (off.removed.length) {
+    const r = off.removed, msg = `🗑 ${r.slice(0, 3).map(x => `${dMonth(x.d)}/${dDay(x.d)}の拘束時間（${x.t}）`).join('、')}${r.length > 3 ? `ほか${r.length - 3}日` : ''}を消しました`;
+    setTimeout(() => toast(msg, true), 0);   // 保存のお知らせの後ろに付け足す
+  }
   data = nd; ledgerCache = null;
   if (!lsSet(LS_DATA, JSON.stringify(Store.toJson(data))) && !saveWarned) {
     saveWarned = true;
@@ -55,8 +60,12 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 
 // ===== トースト =====
 let toastTimer = null;
-function toast(msg) {
-  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+let toastAt = 0;
+/** add が true で、直前（1秒以内）のお知らせが出ている時は、改行して付け足す */
+function toast(msg, add) {
+  const t = $('#toast');
+  if (add && t.classList.contains('show') && Date.now() - toastAt < 1000) msg = t.textContent + '\n' + msg;
+  toastAt = Date.now(); t.textContent = msg; t.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), Math.max(3000, msg.length * 90));
 }
 
