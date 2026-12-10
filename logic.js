@@ -498,7 +498,8 @@ const Store = {
     return {
       sales: Store.sortObj(d.sales), dailyNightSales: Store.sortObj(d.dailyNight), hireDate: d.hireDate || '',
       memos: Store.sortObj(d.memos || {}),   // 日ごとのメモ（班・勤務に関係なく日付で1つ）
-      kousoku: Store.sortObj(d.kousoku || {}),   // 日ごとの拘束時間「16:09」（日付で1つ）
+      kousoku: Store.sortObj(d.kousoku || {}),   // 隔日の日ごとの拘束時間「16:09」
+      dailyNightKousoku: Store.sortObj(d.kousokuDN || {}),   // 日勤・夜勤の拘束時間
       settings: {
         pattern: d.settings.pattern, hann: d.settings.hann,
         pensionHistory: Store.pensionToJson(d.settings.pensionHistory),
@@ -526,8 +527,9 @@ const Store = {
       nikkin: typeof s.nikkin === 'boolean' ? s.nikkin : def.nikkin
     };
     const memos = Store.mapFromJson(o && o.memos); for (const k of Object.keys(memos)) if (!memos[k].trim()) delete memos[k];
-    const kousoku = Store.mapFromJson(o && o.kousoku); for (const k of Object.keys(kousoku)) { const m = Kousoku.parse(kousoku[k]); if (m === null) delete kousoku[k]; else kousoku[k] = Kousoku.fmt(m); }
-    return { sales: Store.mapFromJson(o && o.sales), dailyNight: Store.mapFromJson(o && o.dailyNightSales), hireDate: parseDate(o && o.hireDate), memos, kousoku, settings };
+    const kmap = x => { const k = Store.mapFromJson(x); for (const d of Object.keys(k)) { const m = Kousoku.parse(k[d]); if (m === null) delete k[d]; else k[d] = Kousoku.fmt(m); } return k; };
+    const kousoku = kmap(o && o.kousoku), kousokuDN = kmap(o && o.dailyNightKousoku);
+    return { sales: Store.mapFromJson(o && o.sales), dailyNight: Store.mapFromJson(o && o.dailyNightSales), hireDate: parseDate(o && o.hireDate), memos, kousoku, kousokuDN, settings };
   }
 };
 
@@ -548,6 +550,7 @@ const Backup = {
         sales: arr(data.sales, true), dailyNightSales: arr(data.dailyNight, false),
         memos: arr(data.memos || {}, false),
         kousoku: arr(data.kousoku || {}, false),
+        dailyNightKousoku: arr(data.kousokuDN || {}, false),
         employeeInfo: data.hireDate ? [{ key: 'hireDate', value: data.hireDate }] : []
       }
     }, null, 2);
@@ -587,13 +590,14 @@ const Backup = {
       dailyNight: merge(current.dailyNight, stores.dailyNightSales, true),
       memos: merge(current.memos || {}, stores.memos, false),
       kousoku: merge(current.kousoku || {}, stores.kousoku, false),
+      kousokuDN: merge(current.kousokuDN || {}, stores.dailyNightKousoku, false),
       hireDate: hire
     });
     return { data, written, skipped };
   }
 };
 
-// ===== 拘束時間（「16:09」の形で日ごとに保存。給料と同じ締め期間で集計する）=====
+// ===== 拘束時間（「16:09」の形で日ごとに保存。隔日用と日勤・夜勤用に分ける。給料と同じ締め期間で集計する）=====
 const Kousoku = {
   LIMIT_KAKUJITSU: 262 * 60,    // 隔日勤務の1か月の上限（分）
   LIMIT_NIKKIN: 288 * 60,       // 日勤・夜勤の1か月の上限（分）
