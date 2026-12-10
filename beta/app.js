@@ -237,6 +237,7 @@ function submit(date, raw) {
   let info = null;
   if (Values.isAbsent(value) && p !== DAILY_NIGHT && !Shift.isShiftDay(date, p)) return { ok: false, msg: '⚠️ 欠勤は出番日にのみ入力できます。' };
   if (Values.isPaid(value) && p === DAILY_NIGHT && paidBlockedDay(date)) return { ok: false, msg: '⚠️ 日勤・夜勤は土日祝に有給を取得できません。' };
+  if (Values.isAbsent(value) && p === DAILY_NIGHT && paidBlockedDay(date)) return { ok: false, msg: '⚠️ 日勤・夜勤は土日祝に欠勤を入力できません（もともと休みの日です）。' };
   if (Values.isPaid(value)) {
     const warns = []; let pensionFrom = null;
     if (!data.hireDate) warns.push('入社年月日が未入力です。設定画面で入力してください。');
@@ -806,7 +807,7 @@ function dayDialog(d) {
   if (grant) info += `<div style="font-size:14px;color:var(--orange)">㊒ 有給${grant.days}日付与（累計${grant.cumulative}日）　有給残：${grant.remainingShifts}出番</div>`;
   if (red) info += `<div style="font-size:14px;color:red">赤枠：残っている公出の日</div>`;
   const noPaid = dn && paidBlockedDay(d);
-  if (noPaid) info += `<div style="font-size:14px;color:red">土日祝は有給を取得できません</div>`;
+  if (noPaid) info += `<div style="font-size:14px;color:red">土日祝は有給・欠勤を入力できません</div>`;
   // 今の入力は入力欄に入れておく（営収は数字、出・有給などはその文字）
   const init = Values.isRevenue(current) ? String(Values.revenue(current)) : String(current || '');
   const words = dn ? ['出', '休', '有給', '欠勤', '出変', 'クリア'] : ['出', '有給', '欠勤', '出変', '休', 'クリア'];
@@ -814,7 +815,7 @@ function dayDialog(d) {
     `<div class="field" style="margin-top:6px"><div class="inwrap">` +
     `<input id="rev" class="inp" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="done" placeholder="営収" aria-label="営収" value="${init.length <= Values.MAX_DIGITS ? esc(init) : ''}">` +
     `<button class="clr" id="clr" aria-label="入力を消す" ${init ? '' : 'hidden'}>✕</button></div><div class="errtxt" id="err"></div></div>` +
-    `<div class="wbtns">${words.map(x => `<button data-w="${x}"${noPaid && x === '有給' ? ' disabled aria-label="有給（土日祝は取得できません）"' : ''}>${x}</button>`).join('')}</div>` +
+    `<div class="wbtns">${words.map(x => `<button data-w="${x}"${noPaid && (x === '有給' || x === '欠勤') ? ` disabled aria-label="${x}（土日祝は入力できません）"` : ''}>${x}</button>`).join('')}</div>` +
     `<div class="field kfield"><label for="kous">拘束時間</label><input id="kous" class="inp" type="text" autocomplete="off" placeholder="--:--" aria-label="拘束時間" value="${esc(kStore()[d] || '')}"><span class="khint" id="khint"></span><span class="errtxt" id="kerr"></span></div>` +
     `<div class="field"><textarea id="memo" class="inp memo" rows="2" maxlength="300" placeholder="メモ" aria-label="メモ">${esc((data.memos || {})[d] || '')}</textarea></div>`;
   openDialog({
