@@ -73,11 +73,14 @@ header h1{font-size:21px;font-weight:bold;margin:0;flex:1;letter-spacing:.08em;c
 #warn{color:var(--warn);font-size:12px;margin-top:4px;display:none}
 #bar{display:flex;align-items:center;gap:8px;margin-top:6px}
 #thumb{width:44px;height:44px;object-fit:cover;border:1.5px solid var(--ink-soft);display:none;border-radius:3px}
-.bigbtn{flex:1;height:48px;border:1px solid;border-radius:8px;color:#fff;font-weight:bold;font-size:21px;letter-spacing:.1em;white-space:nowrap;
-  box-shadow:0 3px 0 rgba(0,0,0,.25)}
+.bigbtn{flex:1;min-width:0;height:48px;border:1px solid;border-radius:8px;color:#fff;font-weight:bold;font-size:18px;letter-spacing:.05em;white-space:nowrap;
+  display:flex;align-items:center;justify-content:center;gap:5px;padding:0 4px;box-shadow:0 3px 0 rgba(0,0,0,.25)}
+.bigbtn svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .bigbtn:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(0,0,0,.25)}
-#shoot{background:linear-gradient(#9AA3AF,#6E7683);border-color:#575E68}
-#calcOpen{background:linear-gradient(#F7B96B,#E08A2E);border-color:#B5691C}
+/* 撮影・写真・電卓は同じ形で、色だけ変える（紺・緑・オレンジ） */
+#shoot{background:linear-gradient(#435267,#253144);border-color:#19212D}
+#pickBtn{background:linear-gradient(#50916B,#2C6043);border-color:#1C402C}
+#calcOpen{background:linear-gradient(#F5AB4E,#D07B1F);border-color:#9A5A18}
 #ver{font-size:11px;color:var(--ink-soft);text-align:center;white-space:pre-line;min-width:46px}
 
 /* ---- 共通の重ね表示 ---- */
@@ -143,7 +146,7 @@ header h1{font-size:21px;font-weight:bold;margin:0;flex:1;letter-spacing:.08em;c
   background:rgba(30,28,25,.92);color:#fff;font-size:14px;line-height:1.5;padding:10px 16px;border-radius:10px;
   white-space:pre-line;z-index:30;opacity:0;pointer-events:none;transition:opacity .25s}
 #toast.show{opacity:1}
-#file{display:none}
+#file,#pick{display:none}
 </style>
 </head>
 <body>
@@ -164,13 +167,16 @@ header h1{font-size:21px;font-weight:bold;margin:0;flex:1;letter-spacing:.08em;c
   <div id="warn"></div>
   <div id="bar">
     <img id="thumb" alt="撮影した写真">
-    <button class="bigbtn" id="shoot">撮影</button>
-    <button class="bigbtn" id="calcOpen">電卓</button>
+    <button class="bigbtn" id="shoot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h3l2-3h8l2 3h3v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg>撮影</button>
+    <button class="bigbtn" id="pickBtn" aria-label="写真から選ぶ"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg>写真</button>
+    <button class="bigbtn" id="calcOpen"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h1M12 12h0M15.5 12h.5M8 16h1M12 16h0M15.5 16h.5"/></svg>電卓</button>
     <div id="ver"></div>
   </div>
 </div>
 
 <input type="file" id="file" accept="image/*" capture="environment">
+<!-- 写真から選ぶ（ギャラリー・LINEで保存した写真など）。capture を付けないのでカメラにならない -->
+<input type="file" id="pick" accept="image/*">
 
 <!-- 電卓 -->
 <div class="overlay" id="calcView">
@@ -239,7 +245,7 @@ header h1{font-size:21px;font-weight:bold;margin:0;flex:1;letter-spacing:.08em;c
 </script>
 <script>
 'use strict';
-const VERSION = 'v5.7 (Web版)';
+const VERSION = 'v5.8 (Web版)';
 
 /* ============================================================
    項目の定義（日報に表示される順番）
@@ -655,14 +661,19 @@ let lastPhotoUrl = null;
 // 合言葉がまだなら、撮影の前に聞く（撮影の後だと「読み取り中」の画面に隠れて見えなくなるため）。
 // 閉じて入れなかった時は、次からはそのまま撮影して端末で読み取る
 let passAsked = false;
-$('shoot').addEventListener('click', () => {
+function openPhoto(inputId){
   if (!conf.pass && !passAsked){ passAsked = true; openSettings('最初に合言葉を入れてください'); return; }
-  $('file').value = ''; $('file').click();
-});
-$('file').addEventListener('change', async e => {
+  $(inputId).value = ''; $(inputId).click();
+}
+$('shoot').addEventListener('click', () => openPhoto('file'));
+$('pickBtn').addEventListener('click', () => openPhoto('pick'));
+$('file').addEventListener('change', e => readPhoto(e, true));
+$('pick').addEventListener('change', e => readPhoto(e, false));
+// 撮影した写真も、選んだ写真も、同じように読み取る（shot=撮影の時だけ画面を白く光らせる）
+async function readPhoto(e, shot){
   const file = e.target.files && e.target.files[0];
   if (!file) return;
-  flash();
+  if (shot) flash();
   setBusy(true, '写真を準備中…');
   try{
     const canvas = await fileToCanvas(file);
@@ -673,11 +684,11 @@ $('file').addEventListener('change', async e => {
     await runOcr(blob, canvas);
   }catch(err){
     console.error(err);
-    toast('写真を読み込めませんでした。もう一度撮影してください');
+    toast(shot ? '写真を読み込めませんでした。もう一度撮影してください' : '写真を読み込めませんでした。別の写真を選んでください');
   }finally{
     setBusy(false);
   }
-});
+}
 
 function fileToCanvas(file){
   return new Promise((resolve, reject) => {
