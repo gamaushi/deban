@@ -44,20 +44,25 @@ header h1{font-size:21px;font-weight:bold;margin:0;flex:1;letter-spacing:.08em;c
 #setBtn{background:linear-gradient(#FFFFFF,#E9EEF3);border-color:#8FA3B8;color:#0B3A6B}
 
 /* ---- 項目一覧 ---- */
-#list{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:2px 14px 2px;display:flex;flex-direction:column}
-.row{display:flex;align-items:center;flex:1 0 auto;min-height:35px;max-height:56px;border-bottom:1px solid var(--rule);padding:1px 0}
+/* 一覧は listWrap の中でスクロールする。入りきらない時は、下に隠れた数字を #more で知らせる */
+#listWrap{flex:1;position:relative;min-height:0}
+#list{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:2px 14px 2px;display:flex;flex-direction:column}
+.row{display:flex;align-items:center;flex:1 0 auto;min-height:31px;max-height:56px;border-bottom:1px solid var(--rule);padding:1px 0}
 .row:active{background:#F3EFE4}
 .row .lab{flex:1;font-size:18px;font-weight:bold}
 .row .val{width:130px;text-align:right;font-size:18px;font-variant-numeric:tabular-nums;line-height:1.2;
-  padding:3px 8px;border:1px solid var(--rule);border-radius:6px;background:#fff;min-height:29px}
+  padding:2px 8px;border:1px solid var(--rule);border-radius:6px;background:#fff;min-height:27px}
 .row.hand .val{font-style:italic;font-family:"Hiragino Mincho ProN",serif;color:var(--ink-soft)}
 .row .val.qq{color:var(--warn);font-weight:bold;font-style:normal}
 .row .val.low{background:var(--low-bg);border-color:var(--low-line)}
-.row.main{border-bottom:1.5px solid var(--ink-soft);min-height:42px}
+.row.main{border-bottom:1.5px solid var(--ink-soft);min-height:38px}
 .row.main .lab{font-weight:bold;font-size:19px}
 .row.main .val{font-size:21px}
 .memo{flex:none;text-align:right;font-size:12px;color:var(--ink-soft);padding:0 4px 2px;display:none;word-break:break-all}
 .memo.show{display:block}
+#more{position:absolute;left:0;right:0;bottom:0;display:none;padding:5px 14px;font-size:15px;font-weight:bold;line-height:1.35;
+  color:#7A2E1F;background:rgba(255,236,200,.97);border-top:1.5px solid #D9A040;box-shadow:0 -3px 6px rgba(0,0,0,.10);cursor:pointer}
+#more.show{display:block}
 
 /* ---- 下に固定 ---- */
 #bottom{border-top:1px solid var(--ink-soft);padding:6px 14px calc(8px + env(safe-area-inset-bottom));background:var(--paper)}
@@ -149,7 +154,10 @@ header h1{font-size:21px;font-weight:bold;margin:0;flex:1;letter-spacing:.08em;c
   <button class="hbtn" id="setBtn" aria-label="設定">⚙ 設定</button>
 </header>
 
-<div id="list"></div>
+<div id="listWrap">
+  <div id="list"></div>
+  <div id="more" role="button"></div>
+</div>
 
 <div id="bottom">
   <div id="result"><span class="lab">現金納金額</span><span id="genkin">0円</span></div>
@@ -231,7 +239,7 @@ header h1{font-size:21px;font-weight:bold;margin:0;flex:1;letter-spacing:.08em;c
 </script>
 <script>
 'use strict';
-const VERSION = 'v5.6 (Web版)';
+const VERSION = 'v5.7 (Web版)';
 
 /* ============================================================
    項目の定義（日報に表示される順番）
@@ -305,6 +313,7 @@ function render(){
     memoEls[f.id].classList.toggle('show', !!m);
   }
   recalc();
+  checkHidden();
   const v = $('ver');
   v.textContent = VERSION.replace(' ', '\n') + (state.engine ? '\n' + state.engine : '') +
     (monthCount !== null ? `\n今月 ${fmt(monthCount)}回` : '');
@@ -330,6 +339,36 @@ function recalc(){
   if (genkin < 0){ w.textContent = '現金納金額がマイナスです。数字を確認してください'; w.style.display = 'block'; }
   else { w.textContent = ''; w.style.display = 'none'; }
 }
+
+/* ---- 画面の下に隠れている行に数字があれば知らせる ---- */
+// 画面が短いと一覧が下にはみ出し、隠れた行（障害者割引など）の数字に気づかないことがあるため
+function hiddenBelow(limit){
+  const out = [];
+  for (const f of FIELDS){
+    const v = String(state.values[f.id] ?? '');
+    if (v === '' || (v !== '???' && readInt(f.id) === 0)) continue;   // 空欄と0は知らせない
+    if (valEls[f.id].getBoundingClientRect().bottom > limit + 1) out.push(f);
+  }
+  return out;
+}
+function checkHidden(){
+  const more = $('more');
+  const bottom = listEl.getBoundingClientRect().bottom;
+  let hid = hiddenBelow(bottom);
+  if (hid.length){
+    more.classList.add('show');
+    hid = hiddenBelow(bottom - more.offsetHeight);   // お知らせの帯の下に隠れる行も数える
+  }
+  if (!hid.length){ more.classList.remove('show'); listEl.style.paddingBottom = ''; return; }
+  more.textContent = '▼ 下にも数字があります：' + hid.map(f => {
+    const v = state.values[f.id];
+    return f.name + ' ' + (v === '???' ? '???' : fmt(readInt(f.id)));
+  }).join('、');
+  listEl.style.paddingBottom = more.offsetHeight + 'px';   // 一番下までスクロールした時に帯で隠れないように
+}
+$('more').addEventListener('click', () => listEl.scrollTo({top: listEl.scrollHeight, behavior: 'smooth'}));
+listEl.addEventListener('scroll', checkHidden, {passive: true});
+window.addEventListener('resize', checkHidden);
 
 /* ---- お知らせ ---- */
 let toastTimer = 0;
