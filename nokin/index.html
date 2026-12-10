@@ -77,6 +77,8 @@ header h1{font-size:21px;font-weight:bold;margin:0;flex:1;letter-spacing:.08em;c
   box-shadow:0 3px 0 rgba(0,0,0,.25)}
 .bigbtn:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(0,0,0,.25)}
 #shoot{background:linear-gradient(#9AA3AF,#6E7683);border-color:#575E68}
+/* 写真から選ぶ：撮影・電卓より細いボタン */
+#pickBtn{flex:0 0 58px;font-size:16px;letter-spacing:0;line-height:1.1;padding:0;background:linear-gradient(#8FC3E8,#4E8FC2);border-color:#3A6F99}
 #calcOpen{background:linear-gradient(#F7B96B,#E08A2E);border-color:#B5691C}
 #ver{font-size:11px;color:var(--ink-soft);text-align:center;white-space:pre-line;min-width:46px}
 
@@ -143,7 +145,7 @@ header h1{font-size:21px;font-weight:bold;margin:0;flex:1;letter-spacing:.08em;c
   background:rgba(30,28,25,.92);color:#fff;font-size:14px;line-height:1.5;padding:10px 16px;border-radius:10px;
   white-space:pre-line;z-index:30;opacity:0;pointer-events:none;transition:opacity .25s}
 #toast.show{opacity:1}
-#file{display:none}
+#file,#pick{display:none}
 </style>
 </head>
 <body>
@@ -165,12 +167,15 @@ header h1{font-size:21px;font-weight:bold;margin:0;flex:1;letter-spacing:.08em;c
   <div id="bar">
     <img id="thumb" alt="撮影した写真">
     <button class="bigbtn" id="shoot">撮影</button>
+    <button class="bigbtn" id="pickBtn" aria-label="写真から選ぶ">🖼<br>写真</button>
     <button class="bigbtn" id="calcOpen">電卓</button>
     <div id="ver"></div>
   </div>
 </div>
 
 <input type="file" id="file" accept="image/*" capture="environment">
+<!-- 写真から選ぶ（ギャラリー・LINEで保存した写真など）。capture を付けないのでカメラにならない -->
+<input type="file" id="pick" accept="image/*">
 
 <!-- 電卓 -->
 <div class="overlay" id="calcView">
@@ -239,7 +244,7 @@ header h1{font-size:21px;font-weight:bold;margin:0;flex:1;letter-spacing:.08em;c
 </script>
 <script>
 'use strict';
-const VERSION = 'v5.7 (Web版)';
+const VERSION = 'v5.8 (Web版)';
 
 /* ============================================================
    項目の定義（日報に表示される順番）
@@ -655,14 +660,19 @@ let lastPhotoUrl = null;
 // 合言葉がまだなら、撮影の前に聞く（撮影の後だと「読み取り中」の画面に隠れて見えなくなるため）。
 // 閉じて入れなかった時は、次からはそのまま撮影して端末で読み取る
 let passAsked = false;
-$('shoot').addEventListener('click', () => {
+function openPhoto(inputId){
   if (!conf.pass && !passAsked){ passAsked = true; openSettings('最初に合言葉を入れてください'); return; }
-  $('file').value = ''; $('file').click();
-});
-$('file').addEventListener('change', async e => {
+  $(inputId).value = ''; $(inputId).click();
+}
+$('shoot').addEventListener('click', () => openPhoto('file'));
+$('pickBtn').addEventListener('click', () => openPhoto('pick'));
+$('file').addEventListener('change', e => readPhoto(e, true));
+$('pick').addEventListener('change', e => readPhoto(e, false));
+// 撮影した写真も、選んだ写真も、同じように読み取る（shot=撮影の時だけ画面を白く光らせる）
+async function readPhoto(e, shot){
   const file = e.target.files && e.target.files[0];
   if (!file) return;
-  flash();
+  if (shot) flash();
   setBusy(true, '写真を準備中…');
   try{
     const canvas = await fileToCanvas(file);
@@ -673,11 +683,11 @@ $('file').addEventListener('change', async e => {
     await runOcr(blob, canvas);
   }catch(err){
     console.error(err);
-    toast('写真を読み込めませんでした。もう一度撮影してください');
+    toast(shot ? '写真を読み込めませんでした。もう一度撮影してください' : '写真を読み込めませんでした。別の写真を選んでください');
   }finally{
     setBusy(false);
   }
-});
+}
 
 function fileToCanvas(file){
   return new Promise((resolve, reject) => {
