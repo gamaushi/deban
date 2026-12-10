@@ -327,7 +327,18 @@ function kousokuItems(s, p) {
       out.push(it(`見込み 約${Math.round(est / 60)}時間（あと${rest}回）`, est > k.limit ? 'c-alert b' : ''));
     }
   }
-  if (k.overOnce.length) out.push(it(`⚠ 1回${k.once / 60}時間超え：${k.overOnce.map(d => `${dMonth(d)}/${dDay(d)}`).join('、')}`, 'c-alert b'));
+  // 1回ごとのチェック：同じ内容ごとに日付をまとめる（「13時間超え（延長）」は回数だけ）
+  const groups = {};
+  for (const d of Object.keys(k.checks).sort()) for (const c of k.checks[d]) {
+    const key = c.text.replace(/（次回.*）$/, '').replace(/週\d+回目/, '週4回以上');
+    (groups[key] = groups[key] || { level: c.level, ds: [], hint: '' }).ds.push(d);
+    if (c.text !== key && /次回/.test(c.text)) groups[key].hint = c.text.slice(key.length);
+  }
+  for (const [key, g] of Object.entries(groups)) {
+    const ds = g.ds.map(d => `${dMonth(d)}/${dDay(d)}`).join('、');
+    if (key === '13時間超え（延長）') out.push(it(`13時間超え（延長）${g.ds.length}回：${ds}`, 'c-orange'));
+    else out.push(it(`${g.level === 'red' ? '⚠ ' : ''}${key}${g.hint}：${ds}`, g.level === 'red' ? 'c-alert b' : 'c-orange b'));
+  }
   return out;
 }
 function summaryHtml(s, p) {
@@ -481,6 +492,10 @@ function showKousokuList(ym) {
       <span class="klnote" data-n="${x.d}"></span></div>`).join('') || '<div style="padding:10px 0;color:#666">この期間には出番の日がありません。</div>'}</div>`;
   const recalc = ov => {
     let total = 0, cnt = 0, bad = 0;
+    // 1回ごとのチェックは、打ちかけの値も入れた全部の記録で計算する（前後の出番は期間外も見る）
+    const cur = Object.assign({}, ks);
+    ov.querySelectorAll('.klin').forEach(el => { const m = Kousoku.parse(el.value.trim()); if (m === null) delete cur[el.dataset.d]; else cur[el.dataset.d] = Kousoku.fmt(m); });
+    const chk = Kousoku.checks(cur, dn);
     ov.querySelectorAll('.klin').forEach(el => {
       const t = el.value.trim(), m = Kousoku.parse(t), note = ov.querySelector(`[data-n="${el.dataset.d}"]`);
       const typing = typingTime(el);
@@ -490,7 +505,8 @@ function showKousokuList(ym) {
       if (m === null) { bad++; if (!typing) { note.textContent = '形が違います'; note.classList.add('red'); } return; }
       total += m; cnt++;
       const day = m >= 1440 ? `＝${Kousoku.label(m)}　` : '';
-      if (m > once) { note.textContent = `${day}⚠${once / 60}時間超え`; note.classList.add('red'); }
+      const cs = chk[el.dataset.d] || [];
+      if (cs.length) { note.textContent = day + cs.map(c => (c.level === 'red' ? '⚠' : '') + c.text).join('　'); note.classList.add(cs.some(c => c.level === 'red') ? 'red' : 'orange'); }
       else if (day) note.textContent = day;
     });
     ov.querySelector('#klSum').innerHTML = `<b>合計 ${F(total)}</b>／${F(limit)}　` +
