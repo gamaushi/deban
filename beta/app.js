@@ -1415,7 +1415,7 @@ function cameraSettingsDialog() {
   const num = (id, label, v, lo, hi, step, unit) => `<label style="font-size:13px;color:#555">${label}</label>
     <div style="display:flex;align-items:center;gap:6px"><input class="inp" type="number" id="${id}" inputmode="numeric" min="${lo}" max="${hi}" step="${step}" value="${v}" style="width:6.5em;text-align:right"><span style="font-size:13px;color:#666">${unit}（${lo}〜${hi}）</span></div>`;
   openDialog({
-    title: '📷 カメラ設定（営収取込）',
+    title: '<div class="sgrab"></div>カメラ設定（営収取込）',
     body: num('cmSide', '写真の長い辺', c.side, 1000, 3000, 100, 'ピクセル') + num('cmQ', '画質', c.q, 50, 95, 5, '%') + num('cmSec', '待つ時間', c.sec, 10, 90, 5, '秒') +
       `<label style="display:flex;align-items:center;gap:6px;font-size:14px;margin-top:4px"><input type="checkbox" id="cmRetry" style="width:20px;height:20px"${c.retry ? ' checked' : ''}>失敗したら小さくして送り直す</label>` +
       '<div id="cmEst" style="font-size:13px;background:#EEF3F8;border-radius:6px;padding:6px 8px;line-height:1.5"></div>' +
@@ -1425,7 +1425,7 @@ function cameraSettingsDialog() {
       { label: '閉じる' },
       { label: '保存', cls: '', onClick: () => { const v = read(); savePhotoConf({ side: v.side, q: v.q, sec: v.sec, retry: v.retry }); toast('カメラ設定を保存しました'); } }
     ],
-    onMount: ov => { ['cmSide', 'cmQ', 'cmSec', 'cmRetry'].forEach(id => ov.querySelector('#' + id).addEventListener('input', est)); est(); }
+    onMount: ov => { ov.classList.add('bottom'); ['cmSide', 'cmQ', 'cmSec', 'cmRetry'].forEach(id => ov.querySelector('#' + id).addEventListener('input', est)); est(); }
   });
   function read() { return clampPhoto({ side: $c('cmSide').value, q: $c('cmQ').value, sec: $c('cmSec').value, retry: $c('cmRetry').checked }); }
   function fill(v) { $c('cmSide').value = v.side; $c('cmQ').value = v.q; $c('cmSec').value = v.sec; $c('cmRetry').checked = v.retry; est(); }
@@ -1474,13 +1474,31 @@ async function startRevenueImport(ym) {
   // 合言葉は撮影の前に聞く（撮影の後に聞くと、iPhoneでは見えないまま止まることがある）
   if (!relayPass() && !(await askRelayPass())) return;
   const s = Shift.periodStart(ym), e = Shift.periodEnd(ym);
+  const IC = {
+    cam: '<svg viewBox="0 0 24 24"><path d="M3 8h3l2-3h8l2 3h3v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+    pic: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg>',
+    gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>'
+  };
+  const item = (k, color, label, note) => `<button class="sitem" data-k="${k}"><span class="sic" style="background:${color}">${IC[k === 'set' ? 'gear' : k]}</span><span><b>${label}</b><small>${note}</small></span><span class="sar">›</span></button>`;
+  // 画面の下から出るメニュー。撮影・写真から選ぶ・カメラ設定を同じ並びで選ぶ
   openDialog({
-    title: `<div style="display:flex;align-items:center;gap:8px"><span style="flex:1">📷 ${ymJp(ym)}分の営収取込</span><button class="btn line" id="camSetBtn" style="font-size:14px;padding:5px 10px;white-space:nowrap">カメラ設定</button></div>`,
-    body: `<div>会社の端末の「指導用データ」（日付・売上の一覧）を撮影すると、<b>${dMonth(s)}/${dDay(s)}〜${dMonth(e)}/${dDay(e)}</b> の営収と拘束時間をカレンダーに入れます。</div>` +
-      '<div style="font-size:13px;color:#666">取り込む前に確認画面が出ます。この期間以外の日付は取り込みません。</div>' +
-      `<div style="font-size:13px;color:#666">※ 読み取りには合言葉が必要です（納金電卓と同じ）。${relayPass() ? '合言葉は入力済みです。' : '最初の1回だけ聞かれます。'}</div>`,
-    buttons: [{ label: 'やめる' }, { label: '🖼 写真から選ぶ', cls: 'line', onClick: () => { pickRevenuePhoto(false); } }, { label: '📷 撮影する', cls: '', onClick: () => { pickRevenuePhoto(true); } }],
-    onMount: ov => { ov.querySelector('#camSetBtn').addEventListener('click', cameraSettingsDialog); }
+    title: `<div class="sgrab"></div><div class="shead"><span>${ymJp(ym)}分の営収取込</span><button class="sx" aria-label="閉じる">✕</button></div>`,
+    body: `<span class="spill">${dMonth(s)}/${dDay(s)}〜${dMonth(e)}/${dDay(e)}</span>` +
+      '<div style="font-size:14px;line-height:1.6">会社の端末の「指導用データ」を撮影すると、この期間の営収と拘束時間をカレンダーに入れます。</div>' +
+      '<div class="slist">' + item('cam', '#1E6FB8', '撮影する', '会社の端末の画面を撮る') + item('pic', '#3F8A60', '写真から選ぶ', '撮っておいた写真を使う') +
+      item('set', '#7A8594', 'カメラ設定', '写真の大きさ・画質・待つ時間') + '</div>' +
+      `<div style="font-size:12px;color:#777">取り込む前に確認画面が出ます。期間外の日付は取り込みません。${relayPass() ? '合言葉は入力済みです。' : '合言葉は最初の1回だけ聞かれます（納金電卓と同じ）。'}</div>`,
+    buttons: [],
+    onMount: (ov, close) => {
+      ov.classList.add('bottom');
+      ov.querySelector('.df').remove();
+      ov.querySelector('.sx').addEventListener('click', close);
+      ov.querySelectorAll('.sitem').forEach(b => b.addEventListener('click', () => {
+        const k = b.dataset.k;
+        if (k === 'set') { cameraSettingsDialog(); return; }   // 設定を閉じたら、このメニューに戻る
+        close(); pickRevenuePhoto(k === 'cam');
+      }));
+    }
   });
 }
 function pickRevenuePhoto(camera) {
