@@ -149,6 +149,10 @@ header h1{font-size:21px;font-weight:bold;margin:0;flex:1;letter-spacing:.08em;c
 .panel .num input{width:6.5em;font-size:16px;padding:7px 8px;border:1px solid var(--rule);border-radius:6px;background:#fff;text-align:right}
 .panel .num span{font-size:13px;color:var(--ink-soft)}
 .panel .est{font-size:13px;color:var(--ink);background:#EEF3F8;border-radius:6px;padding:6px 8px;margin-top:10px;line-height:1.5}
+/* カメラ設定は画面の下から出す（出番ですョ!の営収取込と同じ形） */
+#camView{align-items:flex-end;padding:0}
+#camView .panel{border-radius:20px 20px 0 0;width:min(520px,100%);padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+#camView .panel h2::before{content:'';display:block;width:44px;height:5px;border-radius:3px;background:#D0D4D8;margin:-6px auto 12px}
 .panel .btns button.pri{background:var(--cash);color:#fff;border-color:var(--cash)}
 .panel .btns button.dng{background:var(--warn);color:#fff;border-color:var(--warn)}
 
@@ -236,7 +240,7 @@ header h1{font-size:21px;font-weight:bold;margin:0;flex:1;letter-spacing:.08em;c
 <!-- カメラ設定（送る写真の大きさなど。出番ですョ!の営収取込と同じ画面） -->
 <div class="overlay" id="camView">
   <div class="panel">
-    <h2>📷 カメラ設定（日報）</h2>
+    <h2>カメラ設定（日報）</h2>
     <label for="camSide">写真の長い辺</label>
     <div class="num"><input type="number" id="camSide" inputmode="numeric" min="1000" max="3000" step="100"><span>ピクセル（1000〜3000）</span></div>
     <label for="camQ">画質</label>
