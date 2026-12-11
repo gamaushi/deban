@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v54（2026/12/12）';
+const APP_VERSION = 'v55（2026/12/12）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -1367,7 +1367,7 @@ function setRelayPass(pass) {
 async function relayPost(body, action, pass, sec) {
   const ctl = new AbortController(), waitSec = action ? 10 : (sec || 30), t0 = Date.now();
   const timer = setTimeout(() => ctl.abort(), waitSec * 1000);
-  const note = (ok, err) => { if (!action) savePhotoConf({ last: { kb: Math.round(body.size / 1024), sec: err === 'timeout' ? waitSec : Math.round((Date.now() - t0) / 100) / 10, ok, err } }); };
+  const note = (ok, err) => { if (!action) savePhotoConf({ last: Object.assign({ kb: Math.round(body.size / 1024), sec: err === 'timeout' ? waitSec : Math.round((Date.now() - t0) / 100) / 10, ok, err }, sendMeta) }); };
   try {
     const headers = { 'X-Pass': encodeURIComponent(pass) };
     if (action) headers['X-Action'] = action; else headers['Content-Type'] = 'image/jpeg';
@@ -1399,6 +1399,17 @@ function clampPhoto(c) {
 function photoAll() { try { return JSON.parse(lsGet(PHOTO_KEY) || '{}') || {}; } catch (e) { return {}; } }
 function photoConf() { return clampPhoto(photoAll().eishu); }
 function savePhotoConf(patch) { const all = photoAll(); all.eishu = Object.assign({}, all.eishu || {}, patch); lsSet(PHOTO_KEY, JSON.stringify(all)); }
+let sendMeta = null;   // いま送っている写真の長い辺・画質（「前回」に残して、設定にできるように）
+function adoptPhoto(v) { savePhotoConf({ side: v.side, q: v.q }); toast(`カメラ設定を ${v.side}px・画質${v.q}% にしました`); }
+/** 小さくした写真で送れた時に「次からこの設定にしますか？」と聞く */
+function askAdopt(v, then) {
+  openDialog({
+    title: '小さくした写真で送れました',
+    body: `<div><b>${v.side}px・画質${v.q}%</b> で送れました。次からこの設定にしますか？</div><div style="font-size:13px;color:#666">設定にすると、次から最初からこの大きさで送るので、失敗を待つ時間がなくなります。あとでカメラ設定で戻せます。</div>`,
+    buttons: [{ label: 'しない', onClick: () => { setTimeout(then, 0); } }, { label: '次からこの設定にする', cls: '', onClick: () => { adoptPhoto(v); setTimeout(then, 0); } }],
+    dismissable: false
+  });
+}
 // 送り直す時の小さめの設定（長い辺7割・画質80%まで）
 const smallerPhoto = c => ({ side: Math.max(1000, Math.round(c.side * 0.7 / 100) * 100), q: Math.min(c.q, 80) });
 // 1枚のおよその大きさ（KB）。横:縦=3:4の写真を、画質ごとの1ピクセルあたりのビット数で見積もる
@@ -1433,8 +1444,11 @@ function cameraSettingsDialog() {
     const v = read(), last = photoAll().eishu && photoAll().eishu.last;
     let t = `目安：1枚 約${estKB(v.side, v.q).toLocaleString()}KB`;
     if (v.retry) { const sm = smallerPhoto(v); t += `（送り直しは ${sm.side}px・約${estKB(sm.side, sm.q).toLocaleString()}KB）`; }
-    if (last) t += `<br>前回：${last.kb.toLocaleString()}KB・` + (last.ok ? `${last.sec}秒で読み取り` : last.err === 'timeout' ? `${last.sec}秒で時間切れ` : last.err === 'net' ? 'つながらず' : '読み取り失敗');
+    if (last) t += `<br>前回：${last.side ? `${last.side}px・${last.q}%・` : ''}${last.kb.toLocaleString()}KB・` + (last.ok ? `${last.sec}秒で読み取り` : last.err === 'timeout' ? `${last.sec}秒で時間切れ` : last.err === 'net' ? 'つながらず' : '読み取り失敗');
+    // 前回うまく送れた値が今の設定と違う時は、1タップで設定にできるボタンを出す
+    if (last && last.ok && last.side && (last.side !== v.side || last.q !== v.q)) t += `<button type="button" id="cmAdopt" class="btn line" style="display:block;margin-top:6px;font-size:14px;padding:5px 12px">前回送れた値（${last.side}px・${last.q}%）を設定にする</button>`;
     $c('cmEst').innerHTML = t;
+    const ab = $c('cmAdopt'); if (ab) ab.onclick = () => { adoptPhoto(last); fill(photoConf()); };
   }
 }
 /** 合言葉を聞く（正しければ保存して返す。やめたら null） */
@@ -1537,15 +1551,18 @@ async function readRevenuePhoto(file) {
   const closeBusy = openDialog({ title: '読み取り中…', body: '<div>少しお待ちください（10秒ほど）</div>', buttons: [], dismissable: false });
   let r;
   const pc = photoConf();
+  let adopt = null;   // 小さくした写真で送れた時の値（設定にするか聞く）
   try {
+    sendMeta = { side: pc.side, q: pc.q };
     r = await relayPost(await shrinkPhoto(file, pc.side, pc.q), null, pass, pc.sec);
     // 通信エラー・時間切れの時は、小さくした写真で1回だけ送り直す
     if (!r.ok && r.error === 'net' && pc.retry) {
       const sm = smallerPhoto(pc);
       if (sm.side < pc.side || sm.q < pc.q) {
         const ovs = document.querySelectorAll('.ov'), dh = ovs.length && ovs[ovs.length - 1].querySelector('.db'); if (dh) dh.innerHTML = '<div>写真を小さくして送り直しています…</div>';
+        sendMeta = sm;
         r = await relayPost(await shrinkPhoto(file, sm.side, sm.q), null, pass, pc.sec);
-        if (r.ok) toast(`小さくした写真（${sm.side}px）で読み取りました`);
+        if (r.ok) adopt = sm;
       }
     }
   }
@@ -1558,7 +1575,8 @@ async function readRevenuePhoto(file) {
   }
   if (!r.ok) { toast('⚠️ ' + (r.message || '読み取りに失敗しました')); return; }
   revenueLines = RevenueList.lines(r.blocks || []);
-  showRevenueRows();
+  // 小さくした写真で送れた時は、先に「次からこの設定にしますか？」と聞いてから確認画面へ
+  if (adopt) askAdopt(adopt, showRevenueRows); else showRevenueRows();
 }
 let revenueLines = null;   // 最後に読み取った行（期間を変えて取り込み直す時に使う）
 function showRevenueRows() {
