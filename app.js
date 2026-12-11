@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v53（2026/12/10）';
+const APP_VERSION = 'v54（2026/12/12）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -1364,15 +1364,78 @@ function setRelayPass(pass) {
   let c = {}; try { c = JSON.parse(lsGet(RELAY_CONF) || '{}') || {}; } catch (e) {}
   c.pass = pass; lsSet(RELAY_CONF, JSON.stringify(c));
 }
-async function relayPost(body, action, pass) {
-  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), action ? 10000 : 30000);
+async function relayPost(body, action, pass, sec) {
+  const ctl = new AbortController(), waitSec = action ? 10 : (sec || 30), t0 = Date.now();
+  const timer = setTimeout(() => ctl.abort(), waitSec * 1000);
+  const note = (ok, err) => { if (!action) savePhotoConf({ last: { kb: Math.round(body.size / 1024), sec: err === 'timeout' ? waitSec : Math.round((Date.now() - t0) / 100) / 10, ok, err } }); };
   try {
     const headers = { 'X-Pass': encodeURIComponent(pass) };
     if (action) headers['X-Action'] = action; else headers['Content-Type'] = 'image/jpeg';
     const res = await fetch(RELAY_URL, { method: 'POST', headers, body: body || undefined, signal: ctl.signal });
-    try { return await res.json(); } catch (e) { return { ok: 0, error: 'fail', message: `読み取りに失敗しました(コード${res.status})` }; }
-  } catch (e) { return { ok: 0, error: 'net', message: '通信できませんでした' }; }
+    let data; try { data = await res.json(); } catch (e) { data = { ok: 0, error: 'fail', message: `読み取りに失敗しました(コード${res.status})` }; }
+    note(data.ok ? 1 : 0); return data;
+  } catch (e) {
+    // 時間切れ（待つ時間を過ぎた）と、つながらない（電波など）を分けて知らせる
+    const timeout = ctl.signal.aborted; note(0, timeout ? 'timeout' : 'net');
+    return { ok: 0, error: 'net', message: timeout ? `時間切れになりました（${waitSec}秒）` : '通信できませんでした（電波を確認してください）' };
+  }
   finally { clearTimeout(timer); }
+}
+/* ---- カメラ設定（送る写真の大きさ・画質・待つ時間）----
+   納金電卓と同じ保存場所・同じ画面。営収取込用は eishu（画面の細かい数字を読むので初期値は大きめ）、日報用は nokin */
+const PHOTO_KEY = 'deban_photo_v1';
+const PHOTO_DEF = { side: 3000, q: 92, sec: 30, retry: true };
+const PHOTO_RANGE = { side: [1000, 3000], q: [50, 95], sec: [10, 90] };
+function clampPhoto(c) {
+  const o = Object.assign({}, PHOTO_DEF, c || {});
+  for (const k in PHOTO_RANGE) {
+    const [lo, hi] = PHOTO_RANGE[k]; let v = Math.round(Number(o[k]));
+    if (!isFinite(v)) v = PHOTO_DEF[k];
+    o[k] = Math.min(hi, Math.max(lo, v));
+  }
+  o.retry = o.retry !== false;
+  return o;
+}
+function photoAll() { try { return JSON.parse(lsGet(PHOTO_KEY) || '{}') || {}; } catch (e) { return {}; } }
+function photoConf() { return clampPhoto(photoAll().eishu); }
+function savePhotoConf(patch) { const all = photoAll(); all.eishu = Object.assign({}, all.eishu || {}, patch); lsSet(PHOTO_KEY, JSON.stringify(all)); }
+// 送り直す時の小さめの設定（長い辺7割・画質80%まで）
+const smallerPhoto = c => ({ side: Math.max(1000, Math.round(c.side * 0.7 / 100) * 100), q: Math.min(c.q, 80) });
+// 1枚のおよその大きさ（KB）。横:縦=3:4の写真を、画質ごとの1ピクセルあたりのビット数で見積もる
+function estKB(side, q) {
+  const pts = [[50, .6], [70, .9], [85, 1.4], [92, 2.0], [95, 2.6]];
+  let bpp = pts[0][1];
+  for (let i = 1; i < pts.length; i++) if (q >= pts[i - 1][0]) bpp = pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * Math.min(1, (q - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0]));
+  return Math.round(side * side * 0.75 * bpp / 8 / 1024);
+}
+/** カメラ設定の画面（営収取込の画面の題名の横の「カメラ設定」から開く） */
+function cameraSettingsDialog() {
+  const c = photoConf();
+  const $c = id => document.getElementById(id);
+  const num = (id, label, v, lo, hi, step, unit) => `<label style="font-size:13px;color:#555">${label}</label>
+    <div style="display:flex;align-items:center;gap:6px"><input class="inp" type="number" id="${id}" inputmode="numeric" min="${lo}" max="${hi}" step="${step}" value="${v}" style="width:6.5em;text-align:right"><span style="font-size:13px;color:#666">${unit}（${lo}〜${hi}）</span></div>`;
+  openDialog({
+    title: '<div class="sgrab"></div>カメラ設定（営収取込）',
+    body: num('cmSide', '写真の長い辺', c.side, 1000, 3000, 100, 'ピクセル') + num('cmQ', '画質', c.q, 50, 95, 5, '%') + num('cmSec', '待つ時間', c.sec, 10, 90, 5, '秒') +
+      `<label style="display:flex;align-items:center;gap:6px;font-size:14px;margin-top:4px"><input type="checkbox" id="cmRetry" style="width:20px;height:20px"${c.retry ? ' checked' : ''}>失敗したら小さくして送り直す</label>` +
+      '<div id="cmEst" style="font-size:13px;background:#EEF3F8;border-radius:6px;padding:6px 8px;line-height:1.5"></div>' +
+      '<div style="font-size:12px;color:#666;line-height:1.6">・通信エラーが出やすい時は、長い辺や画質を下げると送る量が減ります。<br>・指導用データは数字が細かいので、下げすぎると読み間違えやすくなります。<br>・設定はこのスマホだけに保存されます。</div>',
+    buttons: [
+      { label: '初期値', onClick: () => { fill(clampPhoto({})); return false; } },
+      { label: '閉じる' },
+      { label: '保存', cls: '', onClick: () => { const v = read(); savePhotoConf({ side: v.side, q: v.q, sec: v.sec, retry: v.retry }); toast('カメラ設定を保存しました'); } }
+    ],
+    onMount: ov => { ov.classList.add('bottom'); ['cmSide', 'cmQ', 'cmSec', 'cmRetry'].forEach(id => ov.querySelector('#' + id).addEventListener('input', est)); est(); }
+  });
+  function read() { return clampPhoto({ side: $c('cmSide').value, q: $c('cmQ').value, sec: $c('cmSec').value, retry: $c('cmRetry').checked }); }
+  function fill(v) { $c('cmSide').value = v.side; $c('cmQ').value = v.q; $c('cmSec').value = v.sec; $c('cmRetry').checked = v.retry; est(); }
+  function est() {
+    const v = read(), last = photoAll().eishu && photoAll().eishu.last;
+    let t = `目安：1枚 約${estKB(v.side, v.q).toLocaleString()}KB`;
+    if (v.retry) { const sm = smallerPhoto(v); t += `（送り直しは ${sm.side}px・約${estKB(sm.side, sm.q).toLocaleString()}KB）`; }
+    if (last) t += `<br>前回：${last.kb.toLocaleString()}KB・` + (last.ok ? `${last.sec}秒で読み取り` : last.err === 'timeout' ? `${last.sec}秒で時間切れ` : last.err === 'net' ? 'つながらず' : '読み取り失敗');
+    $c('cmEst').innerHTML = t;
+  }
 }
 /** 合言葉を聞く（正しければ保存して返す。やめたら null） */
 function askRelayPass(msg) {
@@ -1411,12 +1474,31 @@ async function startRevenueImport(ym) {
   // 合言葉は撮影の前に聞く（撮影の後に聞くと、iPhoneでは見えないまま止まることがある）
   if (!relayPass() && !(await askRelayPass())) return;
   const s = Shift.periodStart(ym), e = Shift.periodEnd(ym);
+  const IC = {
+    cam: '<svg viewBox="0 0 24 24"><path d="M3 8h3l2-3h8l2 3h3v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+    pic: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg>',
+    gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>'
+  };
+  const item = (k, color, label, note) => `<button class="sitem" data-k="${k}"><span class="sic" style="background:${color}">${IC[k === 'set' ? 'gear' : k]}</span><span><b>${label}</b><small>${note}</small></span><span class="sar">›</span></button>`;
+  // 画面の下から出るメニュー。撮影・写真から選ぶ・カメラ設定を同じ並びで選ぶ
   openDialog({
-    title: `📷 ${ymJp(ym)}分の営収取込`,
-    body: `<div>会社の端末の「指導用データ」（日付・売上の一覧）を撮影すると、<b>${dMonth(s)}/${dDay(s)}〜${dMonth(e)}/${dDay(e)}</b> の営収と拘束時間をカレンダーに入れます。</div>` +
-      '<div style="font-size:13px;color:#666">取り込む前に確認画面が出ます。この期間以外の日付は取り込みません。</div>' +
-      `<div style="font-size:13px;color:#666">※ 読み取りには合言葉が必要です（納金電卓と同じ）。${relayPass() ? '合言葉は入力済みです。' : '最初の1回だけ聞かれます。'}</div>`,
-    buttons: [{ label: 'やめる' }, { label: '🖼 写真から選ぶ', cls: 'line', onClick: () => { pickRevenuePhoto(false); } }, { label: '📷 撮影する', cls: '', onClick: () => { pickRevenuePhoto(true); } }]
+    title: `<div class="sgrab"></div><div class="shead"><span>${ymJp(ym)}分の営収取込</span><button class="sx" aria-label="閉じる">✕</button></div>`,
+    body: `<span class="spill">${dMonth(s)}/${dDay(s)}〜${dMonth(e)}/${dDay(e)}</span>` +
+      '<div style="font-size:14px;line-height:1.6">会社の端末の「指導用データ」を撮影すると、この期間の営収と拘束時間をカレンダーに入れます。</div>' +
+      '<div class="slist">' + item('cam', '#1E6FB8', '撮影する', '会社の端末の画面を撮る') + item('pic', '#3F8A60', '写真から選ぶ', '撮っておいた写真を使う') +
+      item('set', '#7A8594', 'カメラ設定', '写真の大きさ・画質・待つ時間') + '</div>' +
+      `<div style="font-size:12px;color:#777">取り込む前に確認画面が出ます。期間外の日付は取り込みません。${relayPass() ? '合言葉は入力済みです。' : '合言葉は最初の1回だけ聞かれます（納金電卓と同じ）。'}</div>`,
+    buttons: [],
+    onMount: (ov, close) => {
+      ov.classList.add('bottom');
+      ov.querySelector('.df').remove();
+      ov.querySelector('.sx').addEventListener('click', close);
+      ov.querySelectorAll('.sitem').forEach(b => b.addEventListener('click', () => {
+        const k = b.dataset.k;
+        if (k === 'set') { cameraSettingsDialog(); return; }   // 設定を閉じたら、このメニューに戻る
+        close(); pickRevenuePhoto(k === 'cam');
+      }));
+    }
   });
 }
 function pickRevenuePhoto(camera) {
@@ -1427,12 +1509,12 @@ function pickRevenuePhoto(camera) {
   document.body.appendChild(inp);
   inp.click();
 }
-/** 写真を長い辺3000pxまで、半分ずつ段階的に縮めてJPEGにする */
-function shrinkPhoto(file) {
+/** 写真を長い辺 side px まで、半分ずつ段階的に縮めて、画質 q% のJPEGにする */
+function shrinkPhoto(file, side, q) {
   return new Promise((ok, ng) => {
     const url = URL.createObjectURL(file), img = new Image();
     img.onload = () => {
-      const w = img.naturalWidth, h = img.naturalHeight, sc = Math.min(1, 3000 / Math.max(w, h));
+      const w = img.naturalWidth, h = img.naturalHeight, sc = Math.min(1, side / Math.max(w, h));
       const tw = Math.round(w * sc), th = Math.round(h * sc);
       let src = img, sw = w, sh = h;
       while (sw / 2 >= tw && sh / 2 >= th) {
@@ -1443,7 +1525,7 @@ function shrinkPhoto(file) {
       const cv = document.createElement('canvas'); cv.width = tw; cv.height = th;
       const cx = cv.getContext('2d'); cx.imageSmoothingQuality = 'high'; cx.drawImage(src, 0, 0, tw, th);
       URL.revokeObjectURL(url);
-      cv.toBlob(b => b ? ok(b) : ng(new Error('blob')), 'image/jpeg', 0.92);
+      cv.toBlob(b => b ? ok(b) : ng(new Error('blob')), 'image/jpeg', q / 100);
     };
     img.onerror = () => { URL.revokeObjectURL(url); ng(new Error('img')); };
     img.src = url;
@@ -1454,7 +1536,19 @@ async function readRevenuePhoto(file) {
   if (!pass) return;
   const closeBusy = openDialog({ title: '読み取り中…', body: '<div>少しお待ちください（10秒ほど）</div>', buttons: [], dismissable: false });
   let r;
-  try { r = await relayPost(await shrinkPhoto(file), null, pass); }
+  const pc = photoConf();
+  try {
+    r = await relayPost(await shrinkPhoto(file, pc.side, pc.q), null, pass, pc.sec);
+    // 通信エラー・時間切れの時は、小さくした写真で1回だけ送り直す
+    if (!r.ok && r.error === 'net' && pc.retry) {
+      const sm = smallerPhoto(pc);
+      if (sm.side < pc.side || sm.q < pc.q) {
+        const ovs = document.querySelectorAll('.ov'), dh = ovs.length && ovs[ovs.length - 1].querySelector('.db'); if (dh) dh.innerHTML = '<div>写真を小さくして送り直しています…</div>';
+        r = await relayPost(await shrinkPhoto(file, sm.side, sm.q), null, pass, pc.sec);
+        if (r.ok) toast(`小さくした写真（${sm.side}px）で読み取りました`);
+      }
+    }
+  }
   catch (e) { r = { ok: 0, error: 'bad', message: '写真を読み込めませんでした' }; }
   closeBusy();
   if (!r.ok && r.error === 'pass') {

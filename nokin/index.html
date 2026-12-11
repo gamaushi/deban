@@ -41,7 +41,13 @@ header h1{font-size:21px;font-weight:bold;margin:0;flex:1;letter-spacing:.08em;c
   box-shadow:0 2px 0 rgba(0,0,0,.12)}
 .hbtn:active{transform:translateY(1px);box-shadow:0 1px 0 rgba(0,0,0,.12)}
 #clearBtn{background:linear-gradient(#FFF5F2,#F3CFC6);border-color:#D9A99D;color:#7A2E1F}
-#setBtn{background:linear-gradient(#FFFFFF,#E9EEF3);border-color:#8FA3B8;color:#0B3A6B}
+#setBtn,#camSetBtn{background:linear-gradient(#FFFFFF,#E9EEF3);border-color:#8FA3B8;color:#0B3A6B}
+/* 幅の狭いスマホでも、上の帯のボタン3つが1行に入るように */
+@media (max-width:400px){
+  header{gap:5px;padding:5px 8px 4px}
+  header h1{font-size:19px;letter-spacing:.02em}
+  .hbtn{padding:4px 7px;font-size:14px}
+}
 
 /* ---- 項目一覧 ---- */
 /* 一覧は listWrap の中でスクロールする。入りきらない時は、下に隠れた数字を #more で知らせる */
@@ -139,6 +145,14 @@ header h1{font-size:21px;font-weight:bold;margin:0;flex:1;letter-spacing:.08em;c
 .panel .note{font-size:12px;color:var(--ink-soft);line-height:1.6;margin-top:10px}
 .panel .btns{display:flex;gap:10px;margin-top:16px}
 .panel .btns button{flex:1;height:44px;border-radius:8px;border:1px solid var(--rule);background:#fff;font-size:15px}
+.panel .num{display:flex;align-items:center;gap:6px}
+.panel .num input{width:6.5em;font-size:16px;padding:7px 8px;border:1px solid var(--rule);border-radius:6px;background:#fff;text-align:right}
+.panel .num span{font-size:13px;color:var(--ink-soft)}
+.panel .est{font-size:13px;color:var(--ink);background:#EEF3F8;border-radius:6px;padding:6px 8px;margin-top:10px;line-height:1.5}
+/* カメラ設定は画面の下から出す（出番ですョ!の営収取込と同じ形） */
+#camView{align-items:flex-end;padding:0}
+#camView .panel{border-radius:20px 20px 0 0;width:min(520px,100%);padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+#camView .panel h2::before{content:'';display:block;width:44px;height:5px;border-radius:3px;background:#D0D4D8;margin:-6px auto 12px}
 .panel .btns button.pri{background:var(--cash);color:#fff;border-color:var(--cash)}
 .panel .btns button.dng{background:var(--warn);color:#fff;border-color:var(--warn)}
 
@@ -155,6 +169,7 @@ header h1{font-size:21px;font-weight:bold;margin:0;flex:1;letter-spacing:.08em;c
   <h1>納金電卓</h1>
   <button class="hbtn" id="clearBtn">クリア</button>
   <button class="hbtn" id="setBtn" aria-label="設定">⚙ 設定</button>
+  <button class="hbtn" id="camSetBtn">カメラ設定</button>
 </header>
 
 <div id="listWrap">
@@ -222,6 +237,27 @@ header h1{font-size:21px;font-weight:bold;margin:0;flex:1;letter-spacing:.08em;c
   </div>
 </div>
 
+<!-- カメラ設定（送る写真の大きさなど。出番ですョ!の営収取込と同じ画面） -->
+<div class="overlay" id="camView">
+  <div class="panel">
+    <h2>カメラ設定（日報）</h2>
+    <label for="camSide">写真の長い辺</label>
+    <div class="num"><input type="number" id="camSide" inputmode="numeric" min="1000" max="3000" step="100"><span>ピクセル（1000〜3000）</span></div>
+    <label for="camQ">画質</label>
+    <div class="num"><input type="number" id="camQ" inputmode="numeric" min="50" max="95" step="5"><span>%（50〜95）</span></div>
+    <label for="camSec">待つ時間</label>
+    <div class="num"><input type="number" id="camSec" inputmode="numeric" min="10" max="90" step="5"><span>秒（10〜90）</span></div>
+    <div class="chk"><input type="checkbox" id="camRetry"><label for="camRetry" style="margin:0;color:inherit;font-size:14px">失敗したら小さくして送り直す</label></div>
+    <div class="est" id="camEst"></div>
+    <div class="note">
+      ・通信エラーが出やすい時は、長い辺や画質を下げると送る量が減ります。<br>
+      ・下げすぎると数字を読み間違えやすくなります。<br>
+      ・設定はこのスマホだけに保存されます。
+    </div>
+    <div class="btns"><button id="camReset">初期値</button><button id="camCancel">閉じる</button><button class="pri" id="camSave">保存</button></div>
+  </div>
+</div>
+
 <!-- 確認 -->
 <div class="overlay" id="askView">
   <div class="panel">
@@ -245,7 +281,7 @@ header h1{font-size:21px;font-weight:bold;margin:0;flex:1;letter-spacing:.08em;c
 </script>
 <script>
 'use strict';
-const VERSION = 'v5.8 (Web版)';
+const VERSION = 'v5.9 (Web版)';
 
 /* ============================================================
    項目の定義（日報に表示される順番）
@@ -654,8 +690,36 @@ function parseLines(ocrLines, handwritingCapable){
 /* ============================================================
    撮影 → 読み取り
    ============================================================ */
-const MAX_SIDE = 3000;   // 送る写真の長い辺の最大ピクセル
-const JPEG_Q = 0.92;     // 送る写真の画質
+/* ---- カメラ設定（送る写真の大きさ・画質・待つ時間）----
+   出番ですョ!の営収取込と同じ保存場所（同じサイトなので共有できる）。日報用は nokin、営収取込用は eishu */
+const PHOTO_KEY = 'deban_photo_v1';
+const PHOTO_DEF = {side: 2000, q: 85, sec: 30, retry: true};
+const PHOTO_RANGE = {side: [1000, 3000], q: [50, 95], sec: [10, 90]};
+function clampPhoto(c){
+  const o = Object.assign({}, PHOTO_DEF, c || {});
+  for (const k in PHOTO_RANGE){
+    const [lo, hi] = PHOTO_RANGE[k]; let v = Math.round(Number(o[k]));
+    if (!isFinite(v)) v = PHOTO_DEF[k];
+    o[k] = Math.min(hi, Math.max(lo, v));
+  }
+  o.retry = o.retry !== false;
+  return o;
+}
+function photoAll(){ try{ return JSON.parse(localStorage.getItem(PHOTO_KEY) || '{}') || {}; }catch(e){ return {}; } }
+function photoConf(){ return clampPhoto(photoAll().nokin); }
+function savePhoto(patch){
+  const all = photoAll(); all.nokin = Object.assign({}, all.nokin || {}, patch);
+  try{ localStorage.setItem(PHOTO_KEY, JSON.stringify(all)); }catch(e){}
+}
+// 送り直す時の小さめの設定（長い辺7割・画質80%まで）
+const smallerPhoto = c => ({side: Math.max(1000, Math.round(c.side * 0.7 / 100) * 100), q: Math.min(c.q, 80)});
+// 1枚のおよその大きさ（KB）。日報の写真（横:縦=3:4）を、画質ごとの1ピクセルあたりのビット数で見積もる
+function estKB(side, q){
+  const pts = [[50,.6],[70,.9],[85,1.4],[92,2.0],[95,2.6]];
+  let bpp = pts[0][1];
+  for (let i = 1; i < pts.length; i++) if (q >= pts[i-1][0]) bpp = pts[i-1][1] + (pts[i][1] - pts[i-1][1]) * Math.min(1, (q - pts[i-1][0]) / (pts[i][0] - pts[i-1][0]));
+  return Math.round(side * side * 0.75 * bpp / 8 / 1024);
+}
 let lastPhotoUrl = null;
 
 // 合言葉がまだなら、撮影の前に聞く（撮影の後だと「読み取り中」の画面に隠れて見えなくなるため）。
@@ -676,12 +740,13 @@ async function readPhoto(e, shot){
   if (shot) flash();
   setBusy(true, '写真を準備中…');
   try{
-    const canvas = await fileToCanvas(file);
-    const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', JPEG_Q));
+    const pc = photoConf();
+    const canvas = await fileToCanvas(file, pc.side);
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', pc.q / 100));
     if (lastPhotoUrl) URL.revokeObjectURL(lastPhotoUrl);
     lastPhotoUrl = URL.createObjectURL(blob);
     $('thumb').src = lastPhotoUrl; $('thumb').style.display = 'block';
-    await runOcr(blob, canvas);
+    await runOcr(blob, canvas, file, pc);
   }catch(err){
     console.error(err);
     toast(shot ? '写真を読み込めませんでした。もう一度撮影してください' : '写真を読み込めませんでした。別の写真を選んでください');
@@ -690,14 +755,14 @@ async function readPhoto(e, shot){
   }
 }
 
-function fileToCanvas(file){
+function fileToCanvas(file, maxSide){
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
       // iPhoneの写真の向き(EXIF)はSafariが自動で反映する
       const w = img.naturalWidth, h = img.naturalHeight;
-      const sc = Math.min(1, MAX_SIDE / Math.max(w, h));
+      const sc = Math.min(1, maxSide / Math.max(w, h));
       const tw = Math.round(w * sc), th = Math.round(h * sc);
       // 一気に縮めると細い線がつぶれるので、半分ずつ段階的に縮める
       let src = img, sw = w, sh = h;
@@ -720,14 +785,25 @@ function fileToCanvas(file){
   });
 }
 
-async function runOcr(blob, canvas){
+async function runOcr(blob, canvas, file, pc){
   if (!conf.pass){
     if (conf.useLocal){ toast('合言葉がないので端末で読み取ります（⚙設定で合言葉を入れるとAzureで読めます）', 3500); await localRecognize(canvas, '端末(合言葉なし)'); }
     else toast('合言葉がありません。⚙設定で入れてください', 3500);
     return;
   }
   setBusy(true, '読み取り中…');
-  const r = await relayOcr(blob);
+  let r = await relayOcr(blob, pc.sec);
+  // 通信エラー・時間切れの時は、小さくした写真で1回だけ送り直す
+  if (!r.ok && r.error === 'net' && pc.retry){
+    const sm = smallerPhoto(pc);
+    if (sm.side < pc.side || sm.q < pc.q){
+      setBusy(true, '写真を小さくして送り直しています…');
+      const c2 = await fileToCanvas(file, sm.side);
+      const b2 = await new Promise(res => c2.toBlob(res, 'image/jpeg', sm.q / 100));
+      r = await relayOcr(b2, pc.sec);
+      if (r.ok) toast(`小さくした写真（${sm.side}px）で読み取りました`, 2500);
+    }
+  }
   if (r.ok){ applyResult(parseLines(parseAzure({readResult:{blocks:r.blocks}}), true), 'Azure', true); return; }
   if (r.error === 'pass'){
     conf.pass = ''; save(CONF_KEY, conf);
@@ -741,9 +817,11 @@ async function runOcr(blob, canvas){
 }
 
 /** 中継(Cloudflare)へ送る。action: 'check' | 'count' | なし(写真を読む) */
-async function relayCall(body, action, pass){
+async function relayCall(body, action, pass, sec){
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), action ? 10000 : 30000);
+  const waitSec = action ? 10 : (sec || 30);
+  const timer = setTimeout(() => ctl.abort(), waitSec * 1000);
+  const t0 = Date.now();
   try{
     const headers = {'X-Pass': encodeURIComponent(pass ?? conf.pass)};
     if (action) headers['X-Action'] = action;
@@ -753,14 +831,18 @@ async function relayCall(body, action, pass){
     try{ data = await res.json(); }catch(e){}
     if (!data) return {ok:0, error:'fail', message:`読み取りに失敗しました(コード${res.status})`};
     if (typeof data.count === 'number' && data.count_ok){ monthCount = data.count; render(); }
+    if (!action) savePhoto({last: {kb: Math.round(body.size / 1024), sec: Math.round((Date.now() - t0) / 100) / 10, ok: data.ok ? 1 : 0}});
     return data;
   }catch(e){
-    return {ok:0, error:'net', message:'通信できませんでした'};
+    // 時間切れ（待つ時間を過ぎた）と、つながらない（電波など）を分けて知らせる
+    const timeout = ctl.signal.aborted;
+    if (!action) savePhoto({last: {kb: Math.round(body.size / 1024), sec: waitSec, ok: 0, err: timeout ? 'timeout' : 'net'}});
+    return {ok:0, error:'net', message: timeout ? `時間切れになりました（${waitSec}秒）` : '通信できませんでした（電波を確認してください）'};
   }finally{
     clearTimeout(timer);
   }
 }
-const relayOcr = blob => relayCall(blob, null);
+const relayOcr = (blob, sec) => relayCall(blob, null, undefined, sec);
 
 /** 写真の傾き(ラジアン)。各行の上辺の向きの中央値。斜めに撮っても行の高さを揃えるために使う */
 function tiltAngle(blocks){
@@ -886,6 +968,32 @@ function openSettings(title){
   show('setView', true);
 }
 $('setBtn').addEventListener('click', () => openSettings());
+
+/* ---- カメラ設定の画面 ---- */
+function camRead(){
+  return clampPhoto({side: $('camSide').value, q: $('camQ').value, sec: $('camSec').value, retry: $('camRetry').checked});
+}
+function camFill(c){
+  $('camSide').value = c.side; $('camQ').value = c.q; $('camSec').value = c.sec; $('camRetry').checked = c.retry;
+  camEstShow();
+}
+function camEstShow(){
+  const c = camRead(), last = photoAll().nokin?.last;
+  let t = `目安：1枚 約${estKB(c.side, c.q).toLocaleString()}KB`;
+  if (c.retry){ const sm = smallerPhoto(c); t += `（送り直しは ${sm.side}px・約${estKB(sm.side, sm.q).toLocaleString()}KB）`; }
+  if (last) t += `<br>前回：${last.kb.toLocaleString()}KB・` + (last.ok ? `${last.sec}秒で読み取り` : last.err === 'timeout' ? `${last.sec}秒で時間切れ` : last.err === 'net' ? 'つながらず' : '読み取り失敗');
+  $('camEst').innerHTML = t;
+}
+['camSide','camQ','camSec','camRetry'].forEach(id => $(id).addEventListener('input', camEstShow));
+$('camSetBtn').addEventListener('click', () => { camFill(photoConf()); show('camView', true); });
+$('camReset').addEventListener('click', () => camFill(clampPhoto({})));
+$('camCancel').addEventListener('click', () => show('camView', false));
+$('camSave').addEventListener('click', () => {
+  const c = camRead();
+  savePhoto({side: c.side, q: c.q, sec: c.sec, retry: c.retry});
+  show('camView', false);
+  toast('カメラ設定を保存しました', 1800);
+});
 $('showKey').addEventListener('change', e => { $('pass').classList.toggle('mask', !e.target.checked); });
 $('setCancel').addEventListener('click', () => show('setView', false));
 $('setSave').addEventListener('click', async () => {

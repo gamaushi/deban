@@ -297,6 +297,25 @@ table.rt th { background: var(--label-bg); text-align: center; }
 .mgrid button.now { color: var(--today); font-weight: 700; }
 .mgrid button.cur { background: var(--blue); color: #fff; font-weight: 700; }
 .dlg pre { white-space: pre-wrap; margin: 0; font: inherit; }
+/* 画面の下から出るメニュー（営収取込） */
+.ov.bottom { align-items: flex-end; padding: 0; }
+.ov.bottom .dlg { max-width: 520px; border-radius: 22px 22px 0 0; padding-bottom: var(--safe-b); animation: sheetUp .22s ease-out; }
+@keyframes sheetUp { from { transform: translateY(40px); opacity: .4; } to { transform: none; opacity: 1; } }
+.ov.bottom .dh { padding: 8px 12px 0 20px; }
+.sgrab { width: 44px; height: 5px; border-radius: 3px; background: #D0D4D8; margin: 0 auto 8px; }
+.shead { display: flex; align-items: center; gap: 8px; }
+.shead span { flex: 1; }
+.sx { border: 0; background: none; width: 40px; height: 40px; font-size: 22px; color: #888; }
+.spill { align-self: flex-start; background: #EAF2FA; color: #0B3A6B; border-radius: 12px; padding: 2px 10px; font-size: 14px; font-weight: 700; }
+.slist { margin: 8px 0 6px; border: 1px solid #E5E8EC; border-radius: 14px; overflow: hidden; }
+.sitem { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border: 0; border-bottom: 1px solid #E5E8EC; background: #fff; text-align: left; font: inherit; color: var(--ink); }
+.sitem:last-child { border-bottom: 0; }
+.sitem:active { background: #F0F4F8; }
+.sitem .sic { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: #fff; flex: none; }
+.sitem .sic svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sitem b { display: block; font-size: 17px; }
+.sitem small { display: block; font-size: 12px; color: #888; margin-top: 1px; }
+.sitem .sar { margin-left: auto; color: #BBB; font-size: 22px; }
 
 #toast { position: fixed; left: 50%; bottom: calc(18px + var(--safe-b)); transform: translateX(-50%) translateY(20px); opacity: 0; pointer-events: none;
   background: #323232; color: #fff; padding: 12px 16px; border-radius: 8px; z-index: 60; width: calc(100% - 32px); max-width: 480px;
@@ -336,7 +355,7 @@ table.rt th { background: var(--label-bg); text-align: center; }
 <div id="settingView" class="view" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <!-- ?v= は版の番号。更新するたびに sw.js の VERSION・app.js の APP_VERSION と同じ番号にそろえる（ブラウザが古い app.js を使い続けないように） -->
-<script src="logic.js?v=53"></script>
-<script src="app.js?v=53"></script>
+<script src="logic.js?v=54"></script>
+<script src="app.js?v=54"></script>
 </body>
 </html>

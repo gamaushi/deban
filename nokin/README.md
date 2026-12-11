@@ -1,4 +1,4 @@
-# 納金電卓（Web版 v5.8）
+# 納金電卓（Web版 v5.9）
 
 iPhone・Androidのブラウザで動く版です。サーバー（Perl等）は不要で、GitHub Pagesに置くだけで使えます。
 
