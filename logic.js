@@ -312,6 +312,10 @@ class Ledger {
     const month = ymM(ym), base = Shift.baseLimit(month, false);
     const total = this.actualShiftDays(ym).length;
     const planned = Shift.datesOf(ym).filter(d => this.isShift(d)).length;   // 班の決まった出番日の数
+    // 締め日を過ぎた期間で、何か入力がある（使い始めている）のに空欄のままの出番日
+    const ended = Shift.periodEnd(ym) < iso(new Date().getFullYear(), new Date().getMonth() + 1, new Date().getDate());
+    const blankShiftDays = ended && this.valuesIn(ym).length
+      ? Shift.datesOf(ym).filter(d => this.isShift(d) && (this.store[d] == null || String(this.store[d]).trim() === '')) : [];
     const vs = this.valuesIn(ym);
     const consumed = this.consumedPaidIn(ym);
     const records = vs.filter(x => Values.isRevenue(x[1])).sort((a, b) => a[0] < b[0] ? 1 : -1);
@@ -326,7 +330,7 @@ class Ledger {
     const baseShifts = Math.max(0, records.length + scheduled - extraCount);
     return {
       ym, dailyNight: false, periodStart: Shift.periodStart(ym), periodEnd: Shift.periodEnd(ym), base,
-      shiftTotal: total, shiftBase: Math.min(total, base), shiftExtra: Math.max(0, total - base), shiftChange: total - planned,
+      shiftTotal: total, shiftBase: Math.min(total, base), shiftExtra: Math.max(0, total - base), shiftChange: total - planned, blankShiftDays,
       baseRevenue: baseRev, extraRevenue: extraRev, totalRevenue: baseRev + extraRev,
       baseShifts, extraCount, absent, paid, consumedPaid, remainingToClear: base - (baseShifts + paid),
       scheduledWork: scheduled, actualWork: records.length,

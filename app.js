@@ -52,8 +52,25 @@ function otherPaidUsage(p) {
 const ownHist = () => ownHannHistory(data.settings);
 const ownHann = d => Shift.hannAt(d, ownHist());
 const isOwnShift = d => Shift.isShiftDay(d, ownHann(d));
-/** いま自分の班を表示しているか（ほかの班・組み合わせ・日勤夜勤を見ている時は false） */
-const ownView = () => pattern() === ownHann(todayIso());
+/** 自分の隔日の班（今が日勤・夜勤なら、その前の最後の隔日の班）。隔日だったことがなければ null */
+function ownKakujitsu() {
+  const t = todayIso(), ks = ownHist().filter(e => e.hann !== DAILY_NIGHT);
+  if (!ks.length) return null;
+  const past = ks.filter(e => e.from <= t);
+  return (past.length ? past[past.length - 1] : ks[0]).hann;
+}
+/**
+ * 表示のしかた：own＝今の自分の勤務、record＝自分の前の勤務の記録（隔日↔日勤・夜勤）、
+ * other＝ほかの班の予定を見ているだけ（自分の営収などは出さず、入力もしない）
+ */
+function viewMode() {
+  const p = pattern(), now = ownHann(todayIso());
+  if (p === DAILY_NIGHT) return now === DAILY_NIGHT ? 'own' : 'record';
+  if (p !== ownKakujitsu()) return 'other';
+  return now === DAILY_NIGHT ? 'record' : 'own';
+}
+const ownView = () => viewMode() === 'own';
+const otherView = () => viewMode() === 'other';
 const ownLabel = () => Shift.PATTERN_LABELS[ownHann(todayIso())];
 function update(nd, opts) {
   // 乗務しない日（有給・欠勤・休）にした日の拘束時間は自動で消し、消したことを知らせる
@@ -336,9 +353,9 @@ function ownBg(d, value) {
 }
 const union = (a, b) => new Set([...a, ...b]);
 
-function cellHtml(d, led, red, marks, today, simple) {
+function cellHtml(d, led, red, marks, today, simple, other) {
   const p = led.pattern, dn = p === DAILY_NIGHT;
-  const value = led.displayValue(d);
+  const value = other ? '' : led.displayValue(d);   // ほかの班の予定を見ている時は、自分の記録を出さない
   const w = dow(d), hol = Holidays.isHoliday(d), closing = dDay(d) === 18 && !simple;
   // 簡易表示（人に送る用）は「出番か休みか」だけ：出番＝同じ色、休み（休・有給・欠勤・公出消）＝白
   const n = Values.norm(value);
@@ -346,7 +363,7 @@ function cellHtml(d, led, red, marks, today, simple) {
   const off = n === '休' || n === '休み' || n === '欠勤' || Values.isPaid(value) || n === '公出消';
   const bg = simple
     ? (dn ? (work ? 'var(--dn-work)' : '#fff') : ((isOwnShift(d) && !off) || work ? Shift.PATTERN_COLORS[ownHann(d)] : '#fff'))
-    : dn ? (valueColor(value, true) || '#fff') : (ownView() ? ownBg(d, value) : (Shift.isShiftDay(d, p) ? Shift.PATTERN_COLORS[p] : '#fff'));
+    : dn ? (valueColor(value, true) || '#fff') : (!otherView() ? ownBg(d, value) : (Shift.isShiftDay(d, p) ? Shift.PATTERN_COLORS[p] : '#fff'));
   const dnCls = ['dn', closing ? 'cl' : '', hol ? 'hol' : '', d === today ? 'td' : '', w === 0 ? 'su' : '', w === 6 ? 'sa' : ''].join(' ');
   const wx = Weather.data[d]; const wxIcon = wx ? Weather.icon(wx.code) : '';
   let h = `<div class="cell day${red.has(d) && !simple ? ' red' : ''}" data-d="${d}" style="background:${bg}">` +
@@ -354,7 +371,8 @@ function cellHtml(d, led, red, marks, today, simple) {
     (wxIcon ? `<span class="wx${closing ? ' sm' : ''}">${wxIcon}</span>` : '') + '</div>';
   if (simple) return h + '</div>';   // 金額・有給・欠勤などの文字は出さない
   const vbg = dn ? 'rgba(255,255,255,.13)' : (valueColor(value, false) || '#fff');
-  const memo = (data.memos || {})[d];
+  const memo = other ? '' : (data.memos || {})[d];
+  if (other) marks = new Map();
   // ㊒（有給付与日）は乗務の班の後ろに付ける
   h += `<div class="drv">${Shift.workingDrivers(d)}${marks.has(d) ? '<span class="gm">㊒</span>' : ''}</div><div class="duty">${Shift.dutyOfficer(d)}${memo ? '<span class="mm" title="メモあり">㋱</span>' : ''}</div>` +
     `<div class="val${Values.isRevenue(value) ? ' rev' : ''}" style="background:${vbg}">${esc(dayLabel(d, value, p))}</div></div>`;
@@ -415,6 +433,8 @@ function summaryHtml(s, p) {
     r1.push(it(`合計：${s.shiftTotal}日（${s.shiftBase}出番と${s.shiftExtra}公出）`));
     // 締め日をまたいで出番を移した時など、班の決まった出番日の数と違う時は、その差を添える
     if (s.shiftChange) r1.push(it(`出番変更${s.shiftChange > 0 ? '＋' : '−'}${Math.abs(s.shiftChange)}`, 'c-orange b'));
+    // 締め日を過ぎた期間に、何も入っていない出番日が残っていたら知らせる（休変などの入れ忘れ）
+    if (s.blankShiftDays.length) r1.push(it(`⚠ 空欄の出番日：${s.blankShiftDays.map(d => `${dMonth(d)}/${dDay(d)}`).join('・')}（休んだ日なら休変・有給・欠勤を入れてください）`, 'c-alert'));
   }
   r1.push(ylink);
   const r2 = [];
@@ -449,19 +469,29 @@ function summaryHtml(s, p) {
 const HOME_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>';
 function monthInner(ym) {
   const led = ledger(), p = pattern(), simple = p === DAILY_NIGHT && simpleMode;
-  const red = union(led.publicDutyDates(ym), led.publicDutyDates(ym + 1));
+  const other = otherView();
+  const red = other ? new Set() : union(led.publicDutyDates(ym), led.publicDutyDates(ym + 1));
   const marks = led.allGrantMarks, today = todayIso();
   const offset = dow(atDay(ym, 1)), len = monthLen(ym), rows = Math.ceil((offset + len) / 7);
   let g = '';
   for (let i = 0; i < rows * 7; i++) {
     const day = i - offset + 1;
-    g += (day >= 1 && day <= len) ? cellHtml(atDay(ym, day), led, red, marks, today, simple) : '<div class="cell"></div>';
+    g += (day >= 1 && day <= len) ? cellHtml(atDay(ym, day), led, red, marks, today, simple, other) : '<div class="cell"></div>';
   }
   const grid = `<div class="grid${simple ? ' simple' : ''}">${g}</div>`;
   return (ym === ymNow()
     ? `<div class="nowbox"><div class="mtitle now">${ymJp(ym)}<span class="nowtag">今月</span></div>${grid}</div>`
     : `<div class="monbox"><div class="mtitle other">${ymJp(ym)}<button class="homebtn" data-home aria-label="今月へ戻る">${HOME_SVG}</button></div>${grid}</div>`) +
-    (simple ? '' : summaryHtml(led.summary(ym), p));
+    (simple ? '' : other ? otherSummaryHtml(ym, p) : summaryHtml(led.summary(ym), p));
+}
+/** ほかの班の予定を見ている時の集計欄：その班の予定の日数だけ */
+function otherSummaryHtml(ym, p) {
+  const ps = Shift.periodStart(ym), pe = Shift.periodEnd(ym);
+  const total = Shift.shiftDaysInPeriod(ym, p).length, base = Shift.baseLimit(ymM(ym), false);
+  return `<div class="sum"><div class="srow"><div class="slabel">期間情報</div><div class="sitems">` +
+    `<span>${esc(Shift.PATTERN_LABELS[p] || p)}の予定：${dMonth(ps)}/${dDay(ps)}～${dMonth(pe)}/${dDay(pe)}</span>` +
+    `<span>合計：${total}日（${Math.min(total, base)}出番と${Math.max(0, total - base)}公出）</span>` +
+    `<span><button class="paidlink chip" data-yt="${ymY(ym)}">📅 年間出番表</button></span></div></div></div>`;
 }
 
 const monthsEl = $('#months');
@@ -749,10 +779,11 @@ function renderHeader() {
   const sw = $('#modeSw'); sw.hidden = !dn;
   // 自分の班以外を表示している時は、予定を見ているだけだと分かる帯を出す
   let band = $('#viewBand');
-  if (!ownView()) {
+  const vm = viewMode();
+  if (vm !== 'own') {
     if (!band) { band = document.createElement('div'); band.id = 'viewBand'; $('#top').appendChild(band); }
-    band.textContent = dn ? `👀 日勤・夜勤の記録を表示中（今の自分：${ownLabel()}）`
-      : `👀 ${Shift.PATTERN_LABELS[p] || p}の予定を表示中（入力・集計は自分の班。今の自分：${ownLabel()}）`;
+    band.textContent = vm === 'other' ? `👀 ${Shift.PATTERN_LABELS[p] || p}の予定を表示中（自分の記録は出しません。今の自分：${ownLabel()}）`
+      : `👀 ${dn ? '日勤・夜勤' : '隔日'}の記録を表示中（今の自分：${ownLabel()}）`;
   } else if (band) band.remove();
   sw.querySelectorAll('button').forEach(b => b.classList.toggle('on', (b.dataset.simple === '1') === simpleMode));
 }
@@ -763,7 +794,7 @@ $('#patBtn').addEventListener('click', e => {
   const old = document.querySelector('.patmenu'); if (old) { old.remove(); return; }
   const m = document.createElement('div'); m.className = 'patmenu';
   for (const k of Shift.PATTERN_KEYS) {
-    const b = document.createElement('button'); b.textContent = Shift.PATTERN_LABELS[k] + (k === ownHann(todayIso()) ? '（自分）' : ''); b.style.background = Shift.PATTERN_COLORS[k];
+    const b = document.createElement('button'); b.textContent = Shift.PATTERN_LABELS[k] + (k === ownHann(todayIso()) || (k === ownKakujitsu() && ownHann(todayIso()) === DAILY_NIGHT) ? '（自分）' : ''); b.style.background = Shift.PATTERN_COLORS[k];
     b.addEventListener('click', () => { m.remove(); if (k !== pattern()) setPattern(k); });
     m.appendChild(b);
   }
@@ -854,6 +885,7 @@ function saveKousoku(d, text, render) {
   update(Object.assign({}, data, { [kKey()]: m }), { noRender: !render });
 }
 function dayDialog(d) {
+  if (otherView()) return otherDayDialog(d);
   const led = ledger(), p = led.pattern, dn = p === DAILY_NIGHT;
   const current = led.displayValue(d);
   const red = union(led.publicDutyDates(ymOf(d)), led.publicDutyDates(ymOf(d) + 1)).has(d);
@@ -1224,6 +1256,15 @@ function rateTable(kind) {
 function renderSettingWeatherBtn() {
   const b = document.querySelector('#wxBtn'); if (!b) return;
   b.disabled = Weather.loading; b.textContent = Weather.loading ? '取得中…' : '今すぐ更新';
+}
+/** ほかの班の予定を見ている時に日付を押した時：乗務・当番・天気だけ出す（入力はしない） */
+function otherDayDialog(d) {
+  const p = pattern(), hn = Holidays.nameOf(d), w = Weather.data[d];
+  let body = `<div>乗務：${Shift.workingDrivers(d)}　当番：${Shift.dutyOfficer(d)}</div>`;
+  body += `<div style="font-size:14px">${esc(Shift.PATTERN_LABELS[p] || p)}：${Shift.isShiftDay(d, p) ? '出番の日' : '出番でない日'}</div>`;
+  if (w) body += `<div style="font-size:14px">${Weather.icon(w.code)} ${w.max != null && w.min != null ? `最高${w.max}℃ / 最低${w.min}℃` : ''}</div>`;
+  body += `<div style="font-size:13px;color:#7A4B00;margin-top:8px">ほかの班の予定を表示中です。入力は「▼」で自分の班（${esc(Shift.PATTERN_LABELS[ownKakujitsu()] || ownLabel())}）に戻してから行ってください。</div>`;
+  openDialog({ title: `${dMonth(d)}月${dDay(d)}日（${WEEK[dow(d)]}）` + (hn ? `<div class="hn">${esc(hn)}</div>` : ''), body, buttons: [{ label: '閉じる' }] });
 }
 // ===== 自分の班（隔日）の履歴 =====
 const HANNS = ['1', '2', '3', '4', '5', DAILY_NIGHT];
