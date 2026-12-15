@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v63（2026/12/16）';
+const APP_VERSION = 'v64（2026/12/16）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -348,7 +348,8 @@ const dayLabel = (d, v, p) => p !== DAILY_NIGHT && Values.isOff(v) && isOwnShift
 /** 自分の班の表示の時のマスの色：乗務する日（出番日で休変でない日、出番でない日の出変・出・営収）は、その日の自分の班の色 */
 function ownBg(d, value) {
   const n = Values.norm(value || '');
-  const on = isOwnShift(d) ? !Values.isOff(value || '') : (n === '出変' || n === '出' || Values.isRevenue(value || ''));
+  // 公出消（有給で公出を消した日）は乗務しない・出番にも数えないので白。有給・欠勤は出番日のまま班の色
+  const on = isOwnShift(d) ? !Values.isOff(value || '') && n !== '公出消' : (n === '出変' || n === '出' || Values.isRevenue(value || ''));
   return on ? Shift.PATTERN_COLORS[ownHann(d)] : '#fff';
 }
 const union = (a, b) => new Set([...a, ...b]);
