@@ -46,7 +46,7 @@ const Values = {
   isWork: v => Values.norm(v) === '出',
   isPaid: v => { const n = Values.norm(v); return n === '有給' || n === '有休'; },
   isAbsent: v => Values.norm(v) === '欠勤',
-  /** 休（隔日では「変休」＝出番変更で休みになった出番日） */
+  /** 休（隔日では「休変」＝出番変更で休みになった出番日） */
   isOff: v => { const n = Values.norm(v); return n === '休' || n === '休み'; },
   /** 入力値を検証して保存用の文字列を返す。不正なら null */
   normalizeInput(raw) {
@@ -212,7 +212,7 @@ class Ledger {
     return Object.entries(this.store).filter(([k, v]) => k >= s && k <= e && String(v).trim() !== '').sort((a, b) => a[0] < b[0] ? -1 : 1);
   }
   /**
-   * 隔日の、出番変更を入れた実際の出番の日：班の出番日から「休」（変休）の日を除き、
+   * 隔日の、出番変更を入れた実際の出番の日：班の出番日から「休」（休変）の日を除き、
    * 出番でない日の「出変」「出」・営収の日を足す。締め日をまたいで出番を移すと、期間の日数が変わる
    */
   actualShiftDays(ym) {
