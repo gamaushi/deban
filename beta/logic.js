@@ -186,8 +186,12 @@ const PaidLeave = {
       buckets.push({ days: Math.min(g.days, PaidLeave.MAX_GRANT), expire: g.expire });
       if (onGrant) onGrant(g, buckets.reduce((s, b) => s + b.days, 0));
       const next = i + 1 < gs.length ? gs[i + 1].date : null;
-      const used = usage.filter(u => u >= g.date && (next !== null ? u < next : u <= until)).length;
-      let usedDays = used * daysPerShift;
+      // usage は日付（この勤務の1出番＝daysPerShift日）か {date, days}（ほかの勤務の時に取った有給）
+      let usedDays = 0;
+      for (const u of usage) {
+        const d = typeof u === 'string' ? u : u.date;
+        if (d >= g.date && (next !== null ? d < next : d <= until)) usedDays += typeof u === 'string' ? daysPerShift : u.days;
+      }
       for (const b of buckets) {
         if (usedDays <= 0) break;
         const c = Math.min(b.days, usedDays); b.days -= c; usedDays -= c;
@@ -211,8 +215,10 @@ const PaidLeave = {
 class Ledger {
   /** store: { "YYYY-MM-DD": "35000" | "出" | "有給" ... } */
   /** hist：隔日の自分の班の履歴。あれば、出番日かどうかは表示中の班ではなく、その日の自分の班で決める */
-  constructor(store, pattern, hireDate, hist) {
+  /** otherUsage：ほかの勤務（隔日／日勤・夜勤）の時に取った有給 [{date, days}]。有給残は通しで数える */
+  constructor(store, pattern, hireDate, hist, otherUsage) {
     this.store = store; this.pattern = pattern; this.hireDate = hireDate || null;
+    this.otherUsage = otherUsage || [];
     this.hist = pattern !== DAILY_NIGHT && hist && hist.length ? hist : null;
     this.dailyNight = pattern === DAILY_NIGHT;
     this.dps = this.dailyNight ? 1 : 2;
@@ -266,11 +272,12 @@ class Ledger {
     if (!this._usage) this._usage = Object.entries(this.store).filter(([k, v]) => Values.isPaid(v) && !this.isConsumed(k)).map(x => x[0]).sort();
     return this._usage;
   }
-  paidRemaining(asOf) { return this.hireDate ? PaidLeave.remaining(this.hireDate, asOf, this.paidUsage(), this.dps) : null; }
+  allUsage() { return this.otherUsage.length ? this.paidUsage().concat(this.otherUsage) : this.paidUsage(); }
+  paidRemaining(asOf) { return this.hireDate ? PaidLeave.remaining(this.hireDate, asOf, this.allUsage(), this.dps) : null; }
   get allGrantMarks() {
     if (!this._marks) {
       const n = new Date(); const until = iso(n.getFullYear() + 3, n.getMonth() + 1, Math.min(n.getDate(), 28));
-      this._marks = this.hireDate ? PaidLeave.grantMarks(this.hireDate, until, this.paidUsage(), this.dps) : new Map();
+      this._marks = this.hireDate ? PaidLeave.grantMarks(this.hireDate, until, this.allUsage(), this.dps) : new Map();
     }
     return this._marks;
   }
@@ -374,7 +381,7 @@ class Ledger {
     if (this.dailyNight) {
       // その日に有給を入れたと仮定して、公出消になるかを見る
       const trial = Object.assign({}, this.store); trial[d] = '有給';
-      if (new Ledger(trial, this.pattern, this.hireDate, this.hist).isConsumed(d)) return { type: 'consumed' };
+      if (new Ledger(trial, this.pattern, this.hireDate, this.hist, this.otherUsage).isConsumed(d)) return { type: 'consumed' };
       return this.checkRemaining(d, ym);
     }
     if (d < Shift.NEW_RULE_DATE) return { type: 'normal' };
@@ -386,7 +393,7 @@ class Ledger {
   checkRemaining(d, ym) {
     if (!this.hireDate) return { type: 'blocked', reason: '入社年月日が未入力のため有給残を確認できません。設定画面で入社年月日を入力してください。' };
     const without = Object.assign({}, this.store); delete without[d];
-    const rem = new Ledger(without, this.pattern, this.hireDate, this.hist).paidRemaining(Shift.periodEnd(ym));
+    const rem = new Ledger(without, this.pattern, this.hireDate, this.hist, this.otherUsage).paidRemaining(Shift.periodEnd(ym));
     if (!rem || rem.shifts < 1) return { type: 'blocked', reason: '有給残がありません。' };
     return { type: 'normal' };
   }
@@ -529,7 +536,7 @@ const Store = {
     const m = new Map();
     for (const o of a) {
       const d = parseDate(o && o.from), h = o && String(o.hann);
-      if (d && ['1', '2', '3', '4', '5'].includes(h)) m.set(d, h);
+      if (d && ['1', '2', '3', '4', '5', DAILY_NIGHT].includes(h)) m.set(d, h);
     }
     const out = [...m.keys()].sort().map(from => ({ from, hann: m.get(from) }));
     return out.length ? out : null;
@@ -594,10 +601,13 @@ function dropOffKousoku(data) {
   return { data: out, removed };
 }
 
-/** 自分の班の履歴。まだ決めていなければ、最後に選んだ隔日の班を全期間の班とする */
+/**
+ * 自分の班の履歴（隔日の班、または日勤・夜勤）。まだ決めていなければ、
+ * 日勤・夜勤を表示中なら日勤・夜勤、そうでなければ最後に選んだ隔日の班を全期間の班とする
+ */
 function ownHannHistory(settings) {
   if (settings.hannHistory && settings.hannHistory.length) return settings.hannHistory;
-  const h = ['1', '2', '3', '4', '5'].includes(settings.hann) ? settings.hann : '1';
+  const h = settings.pattern === DAILY_NIGHT ? DAILY_NIGHT : ['1', '2', '3', '4', '5'].includes(settings.hann) ? settings.hann : '1';
   return [{ from: Shift.START, hann: h }];
 }
 
