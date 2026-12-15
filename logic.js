@@ -142,6 +142,16 @@ const Shift = {
     return out;
   },
   shiftDaysInPeriod: (ym, p) => Shift.datesOf(ym).filter(d => Shift.isShiftDay(d, p)),
+  /**
+   * 自分の班の履歴 [{ from: 'YYYY-MM-DD', hann: '1' }]（from の古い順）から、その日の自分の班を返す。
+   * 一番古い from より前の日は、一番古い班とする
+   */
+  hannAt(d, hist) {
+    let h = hist[0].hann;
+    for (const e of hist) { if (e.from <= d) h = e.hann; else break; }
+    return h;
+  },
+  isOwnShiftDay: (d, hist) => Shift.isShiftDay(d, Shift.hannAt(d, hist)),
   dailyNightDefault(d) {
     const w = dow(d);
     return (w !== 0 && w !== 6 && !Holidays.isHoliday(d)) ? '出' : '休';
@@ -200,13 +210,16 @@ const PaidLeave = {
 // ===== 月の集計・公出・有給チェック（Ledger.kt）=====
 class Ledger {
   /** store: { "YYYY-MM-DD": "35000" | "出" | "有給" ... } */
-  constructor(store, pattern, hireDate) {
+  /** hist：隔日の自分の班の履歴。あれば、出番日かどうかは表示中の班ではなく、その日の自分の班で決める */
+  constructor(store, pattern, hireDate, hist) {
     this.store = store; this.pattern = pattern; this.hireDate = hireDate || null;
+    this.hist = pattern !== DAILY_NIGHT && hist && hist.length ? hist : null;
     this.dailyNight = pattern === DAILY_NIGHT;
     this.dps = this.dailyNight ? 1 : 2;
     this._consumed = new Map(); this._red = new Map(); this._summary = new Map(); this._actual = new Map();
     this._usage = null; this._marks = null;
   }
+  isShift(d) { return this.hist ? Shift.isOwnShiftDay(d, this.hist) : Shift.isShiftDay(d, this.pattern); }
   valuesIn(ym) {
     const s = Shift.periodStart(ym), e = Shift.periodEnd(ym);
     return Object.entries(this.store).filter(([k, v]) => k >= s && k <= e && String(v).trim() !== '').sort((a, b) => a[0] < b[0] ? -1 : 1);
@@ -219,7 +232,7 @@ class Ledger {
     if (this._actual.has(ym)) return this._actual.get(ym);
     const r = Shift.datesOf(ym).filter(d => {
       const v = this.store[d] == null ? '' : this.store[d];
-      if (Shift.isShiftDay(d, this.pattern)) return !Values.isOff(v);
+      if (this.isShift(d)) return !Values.isOff(v);
       const n = Values.norm(v);
       return n === '出変' || n === '出' || Values.isRevenue(v);
     });
@@ -291,7 +304,7 @@ class Ledger {
   shiftSummary(ym) {
     const month = ymM(ym), base = Shift.baseLimit(month, false);
     const total = this.actualShiftDays(ym).length;
-    const planned = Shift.shiftDaysInPeriod(ym, this.pattern).length;   // 班の決まった出番日の数
+    const planned = Shift.datesOf(ym).filter(d => this.isShift(d)).length;   // 班の決まった出番日の数
     const vs = this.valuesIn(ym);
     const consumed = this.consumedPaidIn(ym);
     const records = vs.filter(x => Values.isRevenue(x[1])).sort((a, b) => a[0] < b[0] ? 1 : -1);
@@ -361,7 +374,7 @@ class Ledger {
     if (this.dailyNight) {
       // その日に有給を入れたと仮定して、公出消になるかを見る
       const trial = Object.assign({}, this.store); trial[d] = '有給';
-      if (new Ledger(trial, this.pattern, this.hireDate).isConsumed(d)) return { type: 'consumed' };
+      if (new Ledger(trial, this.pattern, this.hireDate, this.hist).isConsumed(d)) return { type: 'consumed' };
       return this.checkRemaining(d, ym);
     }
     if (d < Shift.NEW_RULE_DATE) return { type: 'normal' };
@@ -373,7 +386,7 @@ class Ledger {
   checkRemaining(d, ym) {
     if (!this.hireDate) return { type: 'blocked', reason: '入社年月日が未入力のため有給残を確認できません。設定画面で入社年月日を入力してください。' };
     const without = Object.assign({}, this.store); delete without[d];
-    const rem = new Ledger(without, this.pattern, this.hireDate).paidRemaining(Shift.periodEnd(ym));
+    const rem = new Ledger(without, this.pattern, this.hireDate, this.hist).paidRemaining(Shift.periodEnd(ym));
     if (!rem || rem.shifts < 1) return { type: 'blocked', reason: '有給残がありません。' };
     return { type: 'normal' };
   }
@@ -489,7 +502,7 @@ const Pension = {
 };
 
 // ===== 保存データ（Repository.kt と同じJSON形式）=====
-const DEFAULT_SETTINGS = () => ({ pattern: '1', hann: '1', pensionHistory: [], pensionConfirmed: [], noAccident: true, meeting: true, nikkin: true });
+const DEFAULT_SETTINGS = () => ({ pattern: '1', hann: '1', hannHistory: null, pensionHistory: [], pensionConfirmed: [], noAccident: true, meeting: true, nikkin: true });
 const Store = {
   pensionToJson: list => list.slice().sort((a, b) => a.from - b.from).map(e => {
     const o = { from: ymStr(e.from), hyoujyun: e.hyoujyun }; if (e.premium != null) o.premium = e.premium; return o;
@@ -510,6 +523,17 @@ const Store = {
     if (o && typeof o === 'object') for (const k of Object.keys(o)) { const d = parseDate(k); if (d) out[d] = o[k] == null ? '' : String(o[k]); }
     return out;
   },
+  /** 自分の班の履歴：正しい行だけ残して古い順に。同じ日付は後のものを使う。1件もなければ null（まだ決めていない） */
+  hannHistoryFromJson(a) {
+    if (!Array.isArray(a)) return null;
+    const m = new Map();
+    for (const o of a) {
+      const d = parseDate(o && o.from), h = o && String(o.hann);
+      if (d && ['1', '2', '3', '4', '5'].includes(h)) m.set(d, h);
+    }
+    const out = [...m.keys()].sort().map(from => ({ from, hann: m.get(from) }));
+    return out.length ? out : null;
+  },
   sortObj: m => Object.fromEntries(Object.keys(m).sort().map(k => [k, m[k]])),
   toJson(d) {
     return {
@@ -519,6 +543,7 @@ const Store = {
       dailyNightKousoku: Store.sortObj(d.kousokuDN || {}),   // 日勤・夜勤の拘束時間
       settings: {
         pattern: d.settings.pattern, hann: d.settings.hann,
+        hannHistory: d.settings.hannHistory || null,   // 自分の班の履歴（異動した日から使う班）
         pensionHistory: Store.pensionToJson(d.settings.pensionHistory),
         pensionConfirmed: d.settings.pensionConfirmed.slice().sort(),
         noAccident: d.settings.noAccident, meeting: d.settings.meeting, nikkin: d.settings.nikkin
@@ -532,6 +557,7 @@ const Store = {
       pattern: Shift.PATTERN_KEYS.includes(s.pattern) ? s.pattern : def.pattern,
       hann: (s.hann && s.hann !== DAILY_NIGHT && Shift.PATTERN_KEYS.includes(s.hann)) ? s.hann
         : (s.pattern && s.pattern !== DAILY_NIGHT && Shift.PATTERN_KEYS.includes(s.pattern) ? s.pattern : def.hann),
+      hannHistory: Store.hannHistoryFromJson(s.hannHistory),
       pensionHistory: (() => {
         const h = Store.pensionFromJson(s.pensionHistory);
         if (h.length) return h;
@@ -568,11 +594,18 @@ function dropOffKousoku(data) {
   return { data: out, removed };
 }
 
+/** 自分の班の履歴。まだ決めていなければ、最後に選んだ隔日の班を全期間の班とする */
+function ownHannHistory(settings) {
+  if (settings.hannHistory && settings.hannHistory.length) return settings.hannHistory;
+  const h = ['1', '2', '3', '4', '5'].includes(settings.hann) ? settings.hann : '1';
+  return [{ from: Shift.START, hann: h }];
+}
+
 // ===== バックアップ（Web版 cal.cgi と同じ形式）=====
 const Backup = {
   export(data) {
     const hann = data.settings.pattern !== DAILY_NIGHT ? data.settings.pattern : data.settings.hann;
-    const ledger = new Ledger(data.sales, hann, data.hireDate);
+    const ledger = new Ledger(data.sales, hann, data.hireDate, ownHannHistory(data.settings));
     const arr = (m, withConsumed) => Object.keys(m).sort().map(k => {
       const o = { date: k, value: m[k] };
       if (withConsumed && Values.isPaid(m[k]) && ledger.isConsumed(k)) o.consumedExtra = true;
@@ -581,6 +614,7 @@ const Backup = {
     return JSON.stringify({
       version: 1, exportDate: new Date().toISOString(),
       appPensionHistory: Store.pensionToJson(data.settings.pensionHistory),
+      appHannHistory: data.settings.hannHistory || [],   // 自分の班の履歴
       stores: {
         sales: arr(data.sales, true), dailyNightSales: arr(data.dailyNight, false),
         memos: arr(data.memos || {}, false),
@@ -619,8 +653,12 @@ const Backup = {
       if (pension.some(x => x.from === e.from)) skipped++; else { pension.push(e); written++; }
     }
     pension.sort((a, b) => a.from - b.from);
+    // 自分の班の履歴は、今まだ決めていない時だけ戻す
+    let hannHistory = current.settings.hannHistory || null;
+    const bh = Store.hannHistoryFromJson(root.appHannHistory);
+    if (bh) { if (!hannHistory) { hannHistory = bh; written++; } else skipped++; }
     const data = Object.assign({}, current, {
-      settings: Object.assign({}, current.settings, { pensionHistory: pension }),
+      settings: Object.assign({}, current.settings, { pensionHistory: pension, hannHistory }),
       sales: merge(current.sales, stores.sales, false),
       dailyNight: merge(current.dailyNight, stores.dailyNightSales, true),
       memos: merge(current.memos || {}, stores.memos, false),
@@ -799,5 +837,5 @@ const RevenueList = {
 
 if (typeof module !== 'undefined') module.exports = {
   iso, toEpoch, fromEpoch, addDays, dow, parseDate, YM, ymY, ymM, ymOf, atDay, monthLen, ymStr, parseYm,
-  Values, Holidays, DAILY_NIGHT, Shift, PaidLeave, Ledger, Salary, Pension, Store, Backup, RevenueList, Kousoku, dropOffKousoku
+  Values, Holidays, DAILY_NIGHT, Shift, PaidLeave, Ledger, ownHannHistory, Salary, Pension, Store, Backup, RevenueList, Kousoku, dropOffKousoku
 };

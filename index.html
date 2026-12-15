@@ -70,6 +70,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: var(--safe
 .week div { text-align: center; font-weight: 700; font-size: calc(14px * var(--k)); border: .5px solid var(--week-line); padding: 1px 0; }
 .week .su { color: var(--sun); } .week .sa { color: var(--sat); }
 
+#viewBand { background: #FFF3CD; color: #7A4B00; font-size: calc(13px * var(--k)); text-align: center; padding: 3px 6px; border-top: 1px solid #F0D58C; }
 .patmenu { position: absolute; left: max(6px, var(--safe-l)); top: 46px; background: #fff; border-radius: 8px;
   box-shadow: 0 6px 24px rgba(0,0,0,.25); overflow: hidden; z-index: 40; min-width: 160px; }
 .patmenu button { display: block; width: 100%; text-align: left; border: 0; padding: 11px 16px; font-size: calc(17px * var(--k)); border-bottom: 1px solid rgba(0,0,0,.06); }
@@ -355,7 +356,7 @@ table.rt th { background: var(--label-bg); text-align: center; }
 <div id="settingView" class="view" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <!-- ?v= は版の番号。更新するたびに sw.js の VERSION・app.js の APP_VERSION と同じ番号にそろえる（ブラウザが古い app.js を使い続けないように） -->
-<script src="logic.js?v=57"></script>
-<script src="app.js?v=57"></script>
+<script src="logic.js?v=58"></script>
+<script src="app.js?v=58"></script>
 </body>
 </html>

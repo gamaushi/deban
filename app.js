@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v57（2026/12/15）';
+const APP_VERSION = 'v58（2026/12/15）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -37,9 +37,15 @@ const storeFor = p => p === DAILY_NIGHT ? data.dailyNight : data.sales;
 const kKey = () => pattern() === DAILY_NIGHT ? 'kousokuDN' : 'kousoku';
 const kStore = () => data[kKey()] || {};
 function ledger() {
-  if (!ledgerCache) ledgerCache = new Ledger(storeFor(pattern()), pattern(), data.hireDate);
+  if (!ledgerCache) ledgerCache = new Ledger(storeFor(pattern()), pattern(), data.hireDate, pattern() === DAILY_NIGHT ? null : ownHist());
   return ledgerCache;
 }
+// 自分の班（隔日）：異動の履歴から、その日の自分の班で出番日を決める。上の「▼」で選ぶ班は、予定を見るためだけ
+const ownHist = () => ownHannHistory(data.settings);
+const ownHann = d => Shift.hannAt(d, ownHist());
+const isOwnShift = d => Shift.isShiftDay(d, ownHann(d));
+/** いま自分の班を表示しているか（ほかの班・組み合わせ・日勤夜勤を見ている時は false） */
+const ownView = () => pattern() === ownHann(todayIso());
 function update(nd, opts) {
   // 乗務しない日（有給・欠勤・休）にした日の拘束時間は自動で消し、消したことを知らせる
   const off = dropOffKousoku(nd); nd = off.data;
@@ -235,12 +241,12 @@ function submit(date, raw) {
   if (value === null) return { ok: false, msg: '営収は6桁（999,999円）までの数字で入力してください' };
   const p = pattern(), led = ledger();
   let info = null;
-  if (Values.isAbsent(value) && p !== DAILY_NIGHT && !Shift.isShiftDay(date, p)) return { ok: false, msg: '⚠️ 欠勤は出番日にのみ入力できます。' };
-  if (Values.isPaid(value) && p !== DAILY_NIGHT && !Shift.isShiftDay(date, p)) return { ok: false, msg: '⚠️ 有給は出番日にのみ入力できます。' };
+  if (Values.isAbsent(value) && p !== DAILY_NIGHT && !isOwnShift(date)) return { ok: false, msg: '⚠️ 欠勤は出番日にのみ入力できます。' };
+  if (Values.isPaid(value) && p !== DAILY_NIGHT && !isOwnShift(date)) return { ok: false, msg: '⚠️ 有給は出番日にのみ入力できます。' };
   // 出番変更：出変は出番でない日（乗務する先の日）だけ、隔日の休（休変）は出番日（移す前の日）だけ
-  if (value === '出変' && p !== DAILY_NIGHT && Shift.isShiftDay(date, p)) return { ok: false, msg: '⚠️ 出番日には出変を入力できません（出変は、出番でない日に乗務する時に入れます）。' };
-  if (Values.isWork(value) && p !== DAILY_NIGHT && !Shift.isShiftDay(date, p)) return { ok: false, msg: '⚠️ 出は出番日にのみ入力できます（出番でない日に乗務する時は「出変」を入れます）。' };
-  if (Values.isOff(value) && p !== DAILY_NIGHT && !Shift.isShiftDay(date, p)) return { ok: false, msg: '⚠️ 休変は出番日にのみ入力できます（出番を別の日に移した時に、移す前の日に入れます）。' };
+  if (value === '出変' && p !== DAILY_NIGHT && isOwnShift(date)) return { ok: false, msg: '⚠️ 出番日には出変を入力できません（出変は、出番でない日に乗務する時に入れます）。' };
+  if (Values.isWork(value) && p !== DAILY_NIGHT && !isOwnShift(date)) return { ok: false, msg: '⚠️ 出は出番日にのみ入力できます（出番でない日に乗務する時は「出変」を入れます）。' };
+  if (Values.isOff(value) && p !== DAILY_NIGHT && !isOwnShift(date)) return { ok: false, msg: '⚠️ 休変は出番日にのみ入力できます（出番を別の日に移した時に、移す前の日に入れます）。' };
   if (value === '出変' && p === DAILY_NIGHT && !paidBlockedDay(date)) return { ok: false, msg: '⚠️ 日勤・夜勤は平日に出変を入力できません（もともと出番の日です）。' };
   if (Values.isPaid(value) && p === DAILY_NIGHT && paidBlockedDay(date)) return { ok: false, msg: '⚠️ 日勤・夜勤は土日祝に有給を取得できません。' };
   if (Values.isAbsent(value) && p === DAILY_NIGHT && paidBlockedDay(date)) return { ok: false, msg: '⚠️ 日勤・夜勤は土日祝に欠勤を入力できません（もともと休みの日です）。' };
@@ -312,7 +318,13 @@ function valueColor(v, dn) {
 }
 const shortValue = v => Values.isRevenue(v) ? yen(Values.revenue(v)) : v;
 /** 画面に出す文字：隔日の出番日の「休」は「休変」（出番変更で休みになった日）と出す。保存する値は「休」のまま */
-const dayLabel = (d, v, p) => p !== DAILY_NIGHT && Values.isOff(v) && Shift.isShiftDay(d, p) ? '休変' : shortValue(v);
+const dayLabel = (d, v, p) => p !== DAILY_NIGHT && Values.isOff(v) && isOwnShift(d) ? '休変' : shortValue(v);
+/** 自分の班の表示の時のマスの色：乗務する日（出番日で休変でない日、出番でない日の出変・出・営収）は、その日の自分の班の色 */
+function ownBg(d, value) {
+  const n = Values.norm(value || '');
+  const on = isOwnShift(d) ? !Values.isOff(value || '') : (n === '出変' || n === '出' || Values.isRevenue(value || ''));
+  return on ? Shift.PATTERN_COLORS[ownHann(d)] : '#fff';
+}
 const union = (a, b) => new Set([...a, ...b]);
 
 function cellHtml(d, led, red, marks, today, simple) {
@@ -324,8 +336,8 @@ function cellHtml(d, led, red, marks, today, simple) {
   const work = Values.isRevenue(value) || n === '出' || n === '出変';
   const off = n === '休' || n === '休み' || n === '欠勤' || Values.isPaid(value) || n === '公出消';
   const bg = simple
-    ? (dn ? (work ? 'var(--dn-work)' : '#fff') : ((Shift.isShiftDay(d, p) && !off) || work ? Shift.PATTERN_COLORS[p] : '#fff'))
-    : dn ? (valueColor(value, true) || '#fff') : (Shift.isShiftDay(d, p) ? Shift.PATTERN_COLORS[p] : '#fff');
+    ? (dn ? (work ? 'var(--dn-work)' : '#fff') : ((isOwnShift(d) && !off) || work ? Shift.PATTERN_COLORS[ownHann(d)] : '#fff'))
+    : dn ? (valueColor(value, true) || '#fff') : (ownView() ? ownBg(d, value) : (Shift.isShiftDay(d, p) ? Shift.PATTERN_COLORS[p] : '#fff'));
   const dnCls = ['dn', closing ? 'cl' : '', hol ? 'hol' : '', d === today ? 'td' : '', w === 0 ? 'su' : '', w === 6 ? 'sa' : ''].join(' ');
   const wx = Weather.data[d]; const wxIcon = wx ? Weather.icon(wx.code) : '';
   let h = `<div class="cell day${red.has(d) && !simple ? ' red' : ''}" data-d="${d}" style="background:${bg}">` +
@@ -360,7 +372,7 @@ function kousokuItems(s, p) {
       if (kStore()[d]) continue;
       const v = led.displayValue(d), n = Values.norm(v);
       if (Values.isPaid(v) || Values.isAbsent(v) || n === '休' || n === '休み' || n === '公出消') continue;
-      const work = dn ? (dow(d) !== 0 && dow(d) !== 6 && !Holidays.isHoliday(d)) : Shift.isShiftDay(d, p);
+      const work = dn ? (dow(d) !== 0 && dow(d) !== 6 && !Holidays.isHoliday(d)) : isOwnShift(d);
       if (work || n === '出' || n === '出変' || Values.isRevenue(v)) rest++;
     }
     if (rest > 0) {
@@ -386,7 +398,8 @@ function summaryHtml(s, p) {
   const it = (t, cls) => `<span class="${cls || ''}">${esc(t)}</span>`;
   const row = (label, items) => `<div class="srow"><div class="slabel">${label}</div><div class="sitems">${items.join('')}</div></div>`;
   const ps = s.periodStart, pe = s.periodEnd;
-  const r1 = [it(`${Shift.PATTERN_LABELS[p]}：${dMonth(ps)}/${dDay(ps)}～${dMonth(pe)}/${dDay(pe)}`)];
+  // 隔日の集計は、その期間の自分の班（期間の終わりの日の班）で出す
+  const r1 = [it(`${Shift.PATTERN_LABELS[s.dailyNight ? p : ownHann(pe)]}：${dMonth(ps)}/${dDay(ps)}～${dMonth(pe)}/${dDay(pe)}`)];
   const ylink = `<span><button class="paidlink chip" data-yt="${ymY(s.ym)}">📅 年間出番表</button></span>`;
   if (s.dailyNight) { r1.push(it(`責任出番：${s.base}回`)); r1.push(it(`平日${s.weekdays}日（祝${s.weekdayHolidays}）土${s.saturdays} 日${s.sundays}`)); }
   else {
@@ -521,7 +534,7 @@ function showKousokuList(ym) {
   for (let d = ps; d <= pe; d = addDays(d, 1)) {
     const v = led.displayValue(d), n = Values.norm(v);
     const off = Values.isPaid(v) || Values.isAbsent(v) || n === '休' || n === '休み' || n === '公出消';
-    const sched = dn ? (dow(d) !== 0 && dow(d) !== 6 && !Holidays.isHoliday(d)) : Shift.isShiftDay(d, p);
+    const sched = dn ? (dow(d) !== 0 && dow(d) !== 6 && !Holidays.isHoliday(d)) : isOwnShift(d);
     const work = Values.isRevenue(v) || n === '出' || n === '出変';
     if (!ks[d] && !work && !sched) continue;               // 出番でも拘束の記録もない日は出さない
     const what = Values.isRevenue(v) ? `${yen(Values.revenue(v))}円` : (v ? dayLabel(d, v, p) : (d > today ? '予定' : ''));
@@ -721,6 +734,12 @@ function renderHeader() {
   const p = pattern(), dn = p === DAILY_NIGHT;
   const pb = $('#patBtn'); pb.textContent = `${Shift.PATTERN_LABELS[p] || p} ▼`; pb.style.background = Shift.PATTERN_COLORS[p] || '#fff';
   const sw = $('#modeSw'); sw.hidden = !dn;
+  // 自分の班以外を表示している時は、予定を見ているだけだと分かる帯を出す
+  let band = $('#viewBand');
+  if (!dn && !ownView()) {
+    if (!band) { band = document.createElement('div'); band.id = 'viewBand'; $('#top').appendChild(band); }
+    band.textContent = `👀 ${Shift.PATTERN_LABELS[p] || p}の予定を表示中（入力・集計は自分の班：${Shift.PATTERN_LABELS[ownHann(todayIso())]}）`;
+  } else if (band) band.remove();
   sw.querySelectorAll('button').forEach(b => b.classList.toggle('on', (b.dataset.simple === '1') === simpleMode));
 }
 
@@ -730,7 +749,7 @@ $('#patBtn').addEventListener('click', e => {
   const old = document.querySelector('.patmenu'); if (old) { old.remove(); return; }
   const m = document.createElement('div'); m.className = 'patmenu';
   for (const k of Shift.PATTERN_KEYS) {
-    const b = document.createElement('button'); b.textContent = Shift.PATTERN_LABELS[k]; b.style.background = Shift.PATTERN_COLORS[k];
+    const b = document.createElement('button'); b.textContent = Shift.PATTERN_LABELS[k] + (k === ownHann(todayIso()) ? '（自分）' : ''); b.style.background = Shift.PATTERN_COLORS[k];
     b.addEventListener('click', () => { m.remove(); if (k !== pattern()) setPattern(k); });
     m.appendChild(b);
   }
@@ -838,10 +857,10 @@ function dayDialog(d) {
   if (grant) info += `<div style="font-size:14px;color:var(--orange)">㊒ 有給${grant.days}日付与（累計${grant.cumulative}日）　有給残：${grant.remainingShifts}出番</div>`;
   if (red) info += `<div style="font-size:14px;color:red">赤枠：残っている公出の日</div>`;
   // 有給・欠勤を入れられない日：日勤・夜勤は土日祝、隔日は出番でない日
-  const noPaid = dn ? paidBlockedDay(d) : !Shift.isShiftDay(d, p);
+  const noPaid = dn ? paidBlockedDay(d) : !isOwnShift(d);
   if (noPaid) info += `<div style="font-size:14px;color:red">${dn ? '土日祝は' : '出番の日ではないので、'}${dn ? '' : '出・'}有給・欠勤${dn ? '' : '・休変'}を入力できません</div>`;
   // 出変を入れられない日：隔日は出番日、日勤・夜勤は平日（どちらも、もともと出番の日）
-  const noChange = dn ? !paidBlockedDay(d) : Shift.isShiftDay(d, p);
+  const noChange = dn ? !paidBlockedDay(d) : isOwnShift(d);
   // 今の入力は入力欄に入れておく（営収は数字、出・有給などはその文字）
   const init = Values.isRevenue(current) ? String(Values.revenue(current)) : String(current || '');
   const words = dn ? ['出', '休', '有給', '欠勤', '出変', 'クリア'] : ['出', '有給', '欠勤', '出変', '休', 'クリア'];
@@ -1192,6 +1211,59 @@ function renderSettingWeatherBtn() {
   const b = document.querySelector('#wxBtn'); if (!b) return;
   b.disabled = Weather.loading; b.textContent = Weather.loading ? '取得中…' : '今すぐ更新';
 }
+// ===== 自分の班（隔日）の履歴 =====
+const HANNS = ['1', '2', '3', '4', '5'];
+function hannCardHtml() {
+  const h = data.settings.hannHistory;
+  const list = (h || ownHist()).slice().reverse();
+  const rows = list.map((e, i) => `<div class="hrow" style="justify-content:space-between">
+      <span><b style="background:${Shift.PATTERN_COLORS[e.hann]};padding:2px 8px;border-radius:6px">${Shift.PATTERN_LABELS[e.hann]}</b>　${e.from === Shift.START ? '最初から' : jpDate(e.from) + 'から'}</span>
+      ${h && list.length > 1 ? `<button class="btn ghost" data-hdel="${e.from}">削除</button>` : ''}</div>`).join('');
+  return `<div class="card" style="background:#FFF5FA"><h2>🚕 自分の班（隔日）</h2>
+    ${h ? '' : `<div style="font-size:13px;color:#C62828">まだ決めていません（今は${Shift.PATTERN_LABELS[ownHist()[0].hann]}として計算しています）</div>`}
+    ${rows}
+    <div class="hrow" style="flex-wrap:wrap"><input type="date" id="hannFrom" class="inp" style="max-width:170px" aria-label="異動した日">
+      <select id="hannSel" class="inp" style="max-width:90px" aria-label="班">${HANNS.map(k => `<option value="${k}">${k}班</option>`).join('')}</select>
+      <button class="btn" id="hannAdd">＋ 追加</button></div>
+    <div style="font-size:13px;color:#666">※ 異動したら「この日から◯班」を追加します。その日より前は前の班で、出番日・公出・有給を判定します。日付を空にして追加すると、最初から（全期間）その班になります。</div>
+  </div>`;
+}
+function setHannHistory(list) {
+  const m = new Map(); for (const e of list) m.set(e.from, e.hann);
+  const out = [...m.keys()].sort().map(from => ({ from, hann: m.get(from) }));
+  const now = Shift.hannAt(todayIso(), out);
+  // 表示中の班も今の自分の班に合わせる（日勤・夜勤を見ている時はそのまま）
+  updateSettings(st => Object.assign(st, { hannHistory: out }, st.pattern === DAILY_NIGHT ? { hann: now } : { pattern: now, hann: now }));
+}
+function bindHannCard(v) {
+  v.querySelector('#hannAdd').onclick = () => {
+    const from = parseDate(v.querySelector('#hannFrom').value) || Shift.START, hann = v.querySelector('#hannSel').value;
+    const base = from === Shift.START ? [] : (data.settings.hannHistory || ownHist());
+    setHannHistory(base.concat([{ from, hann }]));
+    renderSetting(); toast(`${from === Shift.START ? '最初から' : jpDate(from) + 'から'}${hann}班にしました`);
+  };
+  v.querySelectorAll('[data-hdel]').forEach(b => b.onclick = () => {
+    const rest = data.settings.hannHistory.filter(e => e.from !== b.dataset.hdel);
+    // 一番古い行を消した時は、残りの一番古い行を「最初から」にする
+    if (rest.length && rest[0].from > Shift.START && !rest.some(e => e.from <= Shift.START)) rest[0] = { from: Shift.START, hann: rest[0].hann };
+    setHannHistory(rest); renderSetting();
+  });
+}
+/** 自分の班をまだ決めていない時（v58で追加）は、最初に一度だけ聞く */
+function askOwnHann() {
+  if (data.settings.hannHistory) return;
+  if (pattern() === DAILY_NIGHT && !Object.keys(data.sales).length) return;   // 日勤・夜勤だけ使っている人には聞かない
+  const cur = ownHist()[0].hann;
+  openDialog({
+    title: '自分の班を選んでください',
+    body: `<div style="font-size:14px">出番日・公出・有給の判定は「自分の班」で行います。上の「▼」でほかの班を選んでも、予定を見るだけになります。<br>異動した時は、設定画面の「自分の班」で追加できます。</div>
+      <div class="wbtns" style="margin-top:10px">${HANNS.map(k => `<button data-oh="${k}" style="background:${Shift.PATTERN_COLORS[k]}${k === cur ? ';font-weight:700' : ''}">${k}班</button>`).join('')}</div>`,
+    dismissable: false, buttons: [],
+    onMount: (ov, close) => ov.querySelectorAll('[data-oh]').forEach(b => b.onclick = () => {
+      close(); setHannHistory([{ from: Shift.START, hann: b.dataset.oh }]); toast(`自分の班を${b.dataset.oh}班にしました`);
+    })
+  });
+}
 function renderSetting() {
   const v = $('#settingView'); if (v.hidden) return;
   const hire = data.hireDate;
@@ -1211,6 +1283,7 @@ function renderSetting() {
       ${grantInfo ? `<div style="font-size:13px;color:#555">${grantInfo}</div>` : ''}
       <div style="font-size:13px;color:#666">※ 入社年月日を入れると、カレンダーの有給付与日に ㊒ が付き、有給残が計算されます。</div>
     </div>
+    ${hannCardHtml()}
     <div class="card" style="background:#FFFDF5"><h2>💴 標準報酬月額（有給手当の計算に使用）</h2>
       <div style="font-size:13px;color:#555">毎年9月に見直され、10月分の給料から変わります。給与明細の「厚生年金」の額を、変わった月ごとに登録してください。過去の月の給料は、その当時の値で計算されます。<b style="color:#D32F2F">標準報酬月額の9.15%が厚生年金額になります。</b></div>
       ${hist.length ? '' : '<div style="color:gray">未登録</div>'}
@@ -1245,6 +1318,7 @@ function renderSetting() {
     <div class="card" style="background:#F8F8FF"><h2>📖 使い方</h2><ul class="help">
       <li><b>入力</b>　日付をタップ → 営収の金額を入れて「保存」。出・休・有給・欠勤・出変は、ボタンを押すだけで記録されます。</li>
       <li><b>出番変更（隔日）</b>　乗務する先の日（出番でない日）に「出変」、移す前の出番日に「休変」を入れます（2つで1組）。締め日をまたいで移すと、その期間の合計日数と公出の数が変わります。出・有給・欠勤・休変は出番日だけ、出変は出番でない日だけに入れられます。「出」は、乗務する（した）出番日で営収がまだの日に使います。</li>
+      <li><b>自分の班（隔日）</b>　出番日・公出・有給の判定は、設定の「自分の班」で行います。上の「▼」でほかの班を選ぶと、その班の予定を見られます（入力・集計は自分の班のまま）。異動したら、設定で「この日から◯班」を追加します。</li>
       <li><b>メモ</b>　入力画面の一番下に書き、「保存」で保存します。メモがある日は <b style="color:#7B1FA2">㋱</b> が付きます。</li>
       <li><b>色と印</b>　濃い紫＝営収あり、薄い赤＝有給、赤＝欠勤、赤枠＝残っている公出、㊒＝有給の付与日。</li>
       <li><b>締め期間</b>　前月19日〜当月18日（&lt;18&gt; が締め日）。上の年月をタップすると、好きな月へ移動できます。</li>
@@ -1258,6 +1332,7 @@ function renderSetting() {
   v.querySelector('#appver').onclick = () => confirmDialog('最新の版を読み込み直しますか？', 'ブラウザに残っている古い画面のファイルを消して、サーバーから読み込み直します。入力したデータは消えません。', '読み込み直す', forceUpdate);
   v.querySelector('#hire').addEventListener('change', e => { const d = parseDate(e.target.value); if (d) { update(Object.assign({}, data, { hireDate: d })); renderSetting(); } });
   const hc = v.querySelector('#hireClr'); if (hc) hc.onclick = () => { update(Object.assign({}, data, { hireDate: null })); renderSetting(); };
+  bindHannCard(v);
   v.querySelector('#penAdd').onclick = () => pensionDialog(Pension.latestChangeMonth(ymNow()));
   v.querySelectorAll('[data-pe]').forEach(b => b.onclick = () => pensionDialog(Number(b.dataset.pe)));
   v.querySelectorAll('[data-pd]').forEach(b => b.onclick = () => {
@@ -1631,7 +1706,7 @@ function confirmRevenueImport(rows) {
     let st, on = true;
     // 出番の日か：隔日は自分の班の出番日、日勤・夜勤は平日。そうでなくても「出」「出変」や営収が入っていれば出番（出番変更・公出）
     const n = Values.norm(cur);
-    const workDay = (dn ? (dow(x.date) !== 0 && dow(x.date) !== 6 && !Holidays.isHoliday(x.date)) : Shift.isShiftDay(x.date, p))
+    const workDay = (dn ? (dow(x.date) !== 0 && dow(x.date) !== 6 && !Holidays.isHoliday(x.date)) : isOwnShift(x.date))
       || n === '出' || n === '出変' || curRev;
     const offDay = !workDay;
     if (x.out) { st = '期間外'; on = false; }
@@ -1779,7 +1854,8 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
   setTitle(curYm);
   requestAnimationFrame(() => { scrollToMonth(curYm); setTitle(curYm); });
   Weather.refresh(false);
-  setTimeout(backupCheck, 800);
+  askOwnHann();
+  setTimeout(() => { if (!document.querySelector('.ov')) backupCheck(); }, 800);
   // 日付が変わったら「今日」の印を付け直す
   let lastDay = todayIso();
   document.addEventListener('visibilitychange', () => {
