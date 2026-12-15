@@ -46,6 +46,8 @@ const Values = {
   isWork: v => Values.norm(v) === '出',
   isPaid: v => { const n = Values.norm(v); return n === '有給' || n === '有休'; },
   isAbsent: v => Values.norm(v) === '欠勤',
+  /** 休（隔日では「休変」＝出番変更で休みになった出番日） */
+  isOff: v => { const n = Values.norm(v); return n === '休' || n === '休み'; },
   /** 入力値を検証して保存用の文字列を返す。不正なら null */
   normalizeInput(raw) {
     const t = String(raw).trim();
@@ -202,14 +204,28 @@ class Ledger {
     this.store = store; this.pattern = pattern; this.hireDate = hireDate || null;
     this.dailyNight = pattern === DAILY_NIGHT;
     this.dps = this.dailyNight ? 1 : 2;
-    this._consumed = new Map(); this._red = new Map(); this._summary = new Map();
+    this._consumed = new Map(); this._red = new Map(); this._summary = new Map(); this._actual = new Map();
     this._usage = null; this._marks = null;
   }
   valuesIn(ym) {
     const s = Shift.periodStart(ym), e = Shift.periodEnd(ym);
     return Object.entries(this.store).filter(([k, v]) => k >= s && k <= e && String(v).trim() !== '').sort((a, b) => a[0] < b[0] ? -1 : 1);
   }
-  initialExtra(ym) { return Math.max(0, Shift.shiftDaysInPeriod(ym, this.pattern).length - Shift.baseLimit(ymM(ym), false)); }
+  /**
+   * 隔日の、出番変更を入れた実際の出番の日：班の出番日から「休」（休変）の日を除き、
+   * 出番でない日の「出変」「出」・営収の日を足す。締め日をまたいで出番を移すと、期間の日数が変わる
+   */
+  actualShiftDays(ym) {
+    if (this._actual.has(ym)) return this._actual.get(ym);
+    const r = Shift.datesOf(ym).filter(d => {
+      const v = this.store[d] == null ? '' : this.store[d];
+      if (Shift.isShiftDay(d, this.pattern)) return !Values.isOff(v);
+      const n = Values.norm(v);
+      return n === '出変' || n === '出' || Values.isRevenue(v);
+    });
+    this._actual.set(ym, r); return r;
+  }
+  initialExtra(ym) { return Math.max(0, this.actualShiftDays(ym).length - Shift.baseLimit(ymM(ym), false)); }
 
   /** 日勤・夜勤の公出の数：（出番＋有給＋欠勤の日）が責任出番を超えた分。有給・欠勤の日も、もともと出番だった日として数える */
   dailyNightInitialExtra(ym) {
@@ -256,7 +272,7 @@ class Ledger {
     let r;
     if (this.dailyNight) r = this.summary(ym).extraDates;
     else {
-      const shiftDays = Shift.shiftDaysInPeriod(ym, this.pattern);
+      const shiftDays = this.actualShiftDays(ym);
       const initial = this.initialExtra(ym);
       const newRule = Shift.isNewRulePeriod(ym);
       const vs = this.valuesIn(ym);
@@ -274,7 +290,8 @@ class Ledger {
   }
   shiftSummary(ym) {
     const month = ymM(ym), base = Shift.baseLimit(month, false);
-    const total = Shift.shiftDaysInPeriod(ym, this.pattern).length;
+    const total = this.actualShiftDays(ym).length;
+    const planned = Shift.shiftDaysInPeriod(ym, this.pattern).length;   // 班の決まった出番日の数
     const vs = this.valuesIn(ym);
     const consumed = this.consumedPaidIn(ym);
     const records = vs.filter(x => Values.isRevenue(x[1])).sort((a, b) => a[0] < b[0] ? 1 : -1);
@@ -289,7 +306,7 @@ class Ledger {
     const baseShifts = Math.max(0, records.length + scheduled - extraCount);
     return {
       ym, dailyNight: false, periodStart: Shift.periodStart(ym), periodEnd: Shift.periodEnd(ym), base,
-      shiftTotal: total, shiftBase: Math.min(total, base), shiftExtra: Math.max(0, total - base),
+      shiftTotal: total, shiftBase: Math.min(total, base), shiftExtra: Math.max(0, total - base), shiftChange: total - planned,
       baseRevenue: baseRev, extraRevenue: extraRev, totalRevenue: baseRev + extraRev,
       baseShifts, extraCount, absent, paid, consumedPaid, remainingToClear: base - (baseShifts + paid),
       scheduledWork: scheduled, actualWork: records.length,
