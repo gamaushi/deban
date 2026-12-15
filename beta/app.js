@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v62（2026/12/16）';
+const APP_VERSION = 'v63（2026/12/16）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -955,8 +955,23 @@ function dayDialog(d) {
       };
       ov.querySelector('#cancelDay').addEventListener('click', () => cancel(false));
       const setErr = m => { err.textContent = m || ''; inp.classList.toggle('err', !!m); };
-      const send = raw => {
+      const send = (raw, checked) => {
         if (!kOk()) return;
+        // 隔日：となりの出番でない日に乗務の記録があるのに、この出番日へ欠勤・有給を入れる時は、休変の間違いでないか聞く
+        const nv = Values.normalizeInput(raw);
+        if (!dn && !checked && nv && (Values.isAbsent(nv) || Values.isPaid(nv))) {
+          const moved = movedNeighbor(d);
+          if (moved) {
+            const md = x => `${dMonth(x)}/${dDay(x)}`, w = Values.isPaid(nv) ? '有給' : '欠勤';
+            openDialog({
+              title: '休変ではありませんか？',
+              body: `<div style="font-size:14px">となりの${md(moved)}（出番でない日）に乗務の記録があります。出番を${md(moved)}に移したのなら、${md(d)}は${w}ではなく「休変」です。</div>`,
+              buttons: [{ label: 'キャンセル' }, { label: `${w}のまま入れる`, onClick: () => { setTimeout(() => send(raw, true), 0); } },
+                { label: '休変にする', cls: '', onClick: () => { setTimeout(() => send('休', 'noAsk'), 0); } }]
+            });
+            return;
+          }
+        }
         const prev = led.store[d] == null ? '' : led.store[d];
         const r = submit(d, raw);
         if (!r.ok && r.msg && r.msg.startsWith('営収は')) { setErr(r.msg); return; }
@@ -964,7 +979,7 @@ function dayDialog(d) {
         if (memoChanged()) saveMemo(d, memoEl.value, true); else refreshAll();
         if (r.msg) toast(r.msg);
         done();
-        if (!dn && r.ok) setTimeout(() => afterShiftMove(d, prev), 0);   // 休変・出変を入れた・消した時は、相方を聞く
+        if (!dn && r.ok && checked !== 'noAsk') setTimeout(() => afterShiftMove(d, prev), 0);   // 休変・出変を入れた・消した時は、相方を聞く
       };
       inp.addEventListener('input', () => {
         const digits = inp.value.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFF10 + 48)).replace(/\D/g, '');
@@ -1267,6 +1282,23 @@ function renderSettingWeatherBtn() {
  * 隔日の出番変更の相方：休変を入れたら前日・翌日のどちらを出変にするか、出変を入れたら前日・翌日のどちらの出番日を休変にするかを聞く。
  * 休変・出変を外した時は、となりに残った相方も消すか聞く。聞く画面から入れた値では、もう聞き返さない
  */
+/**
+ * 出番日 d のとなりで、出番でないのに乗務の記録（出変・営収・出）があり、まだ相方の休変がない日。なければ null。
+ * 相方がある＝その日のもう片方のとなりの出番日が休変になっている
+ */
+function movedNeighbor(d) {
+  if (!isOwnShift(d)) return null;
+  const st = data.sales, get = x => st[x] == null ? '' : String(st[x]);
+  for (const x of [addDays(d, -1), addDays(d, 1)]) {
+    if (isOwnShift(x)) continue;
+    const n = Values.norm(get(x));
+    if (!(n === '出変' || n === '出' || Values.isRevenue(get(x)))) continue;
+    const other = x < d ? addDays(x, -1) : addDays(x, 1);
+    if (isOwnShift(other) && Values.isOff(get(other))) continue;   // もう片方の出番日から移した分
+    return x;
+  }
+  return null;
+}
 function afterShiftMove(d, prev) {
   const st = data.sales, get = x => st[x] == null ? '' : String(st[x]);
   const v = get(d), md = x => `${dMonth(x)}/${dDay(x)}`;
