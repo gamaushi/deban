@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v61（2026/12/15）';
+const APP_VERSION = 'v62（2026/12/16）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -957,14 +957,14 @@ function dayDialog(d) {
       const setErr = m => { err.textContent = m || ''; inp.classList.toggle('err', !!m); };
       const send = raw => {
         if (!kOk()) return;
-        const wasOff = !dn && Values.isOff(led.store[d] == null ? '' : led.store[d]);
+        const prev = led.store[d] == null ? '' : led.store[d];
         const r = submit(d, raw);
         if (!r.ok && r.msg && r.msg.startsWith('営収は')) { setErr(r.msg); return; }
         kSave();
         if (memoChanged()) saveMemo(d, memoEl.value, true); else refreshAll();
         if (r.msg) toast(r.msg);
         done();
-        if (!dn && r.ok) setTimeout(() => afterOffChange(d, wasOff), 0);   // 休変を入れた・消した時は、出変の相方を聞く
+        if (!dn && r.ok) setTimeout(() => afterShiftMove(d, prev), 0);   // 休変・出変を入れた・消した時は、相方を聞く
       };
       inp.addEventListener('input', () => {
         const digits = inp.value.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFF10 + 48)).replace(/\D/g, '');
@@ -1264,34 +1264,44 @@ function renderSettingWeatherBtn() {
   b.disabled = Weather.loading; b.textContent = Weather.loading ? '取得中…' : '今すぐ更新';
 }
 /**
- * 隔日の休変の相方（出変）：休変を入れたら「どこに移したか」を聞いて前日・翌日に出変を入れる。
- * 休変を消した・別の値にした時は、となりの出変も消すか聞く
+ * 隔日の出番変更の相方：休変を入れたら前日・翌日のどちらを出変にするか、出変を入れたら前日・翌日のどちらの出番日を休変にするかを聞く。
+ * 休変・出変を外した時は、となりに残った相方も消すか聞く。聞く画面から入れた値では、もう聞き返さない
  */
-function afterOffChange(d, wasOff) {
-  const st = data.sales, v = st[d] == null ? '' : st[d], isOff = Values.isOff(v);
-  const md = x => `${dMonth(x)}/${dDay(x)}`;
+function afterShiftMove(d, prev) {
+  const st = data.sales, get = x => st[x] == null ? '' : String(st[x]);
+  const v = get(d), md = x => `${dMonth(x)}/${dDay(x)}`;
+  const isChg = x => Values.norm(x) === '出変';
   const near = [addDays(d, -1), addDays(d, 1)];
-  if (isOff && !wasOff) {
-    // 前日・翌日のうち、出番でなく何も入っていない日だけ選べる（入力済みの日は上書きしない）
-    const cand = near.filter(x => !isOwnShift(x) && (st[x] == null || String(st[x]).trim() === ''));
-    const label = x => `${x < d ? '前日' : '翌日'}（${md(x)}）を出変にする`;
+  const empty = x => get(x).trim() === '';
+  const side = x => x < d ? '前日' : '翌日';
+  // 入れた：相方の候補（入力済みの日は上書きしない）
+  const ask = (pairWord, cand, title, msg) => {
+    if (!cand.length) return;
     openDialog({
-      title: 'どこに移しましたか？',
-      body: `<div style="font-size:14px">${md(d)}を休変にしました。乗務する日に「出変」を入れます。</div>` +
-        (cand.length < 2 ? `<div style="font-size:13px;color:#888;margin-top:6px">何か入っている日・出番日は選べません。</div>` : ''),
-      buttons: cand.map(x => ({ label: label(x), cls: '', onClick: () => { const r = submit(x, '出変'); refreshAll(); toast(r.ok ? `${md(x)}を出変にしました` : r.msg); } }))
-        .concat([{ label: '自分で入れる（離れた日など）' }])
+      title, body: `<div style="font-size:14px">${msg}</div>`,
+      buttons: cand.map(x => ({ label: `${side(x)}（${md(x)}）を${pairWord === '休' ? '休変' : '出変'}にする`, cls: '', onClick: () => {
+        const r = submit(x, pairWord); refreshAll(); toast(r.ok ? `${md(x)}を${pairWord === '休' ? '休変' : '出変'}にしました` : r.msg);
+      } })).concat([{ label: '自分で入れる（離れた日など）' }])
     });
-    return;
+  };
+  if (Values.isOff(v) && !Values.isOff(prev)) {
+    return ask('出変', near.filter(x => !isOwnShift(x) && empty(x)), 'どこに移しましたか？', `${md(d)}を休変にしました。乗務する日に「出変」を入れます。`);
   }
-  if (wasOff && !isOff) {
-    const pairs = near.filter(x => Values.norm(st[x] == null ? '' : st[x]) === '出変');
+  if (isChg(v) && !isChg(prev)) {
+    return ask('休', near.filter(x => isOwnShift(x) && empty(x)), 'どの出番日から移しましたか？', `${md(d)}を出変にしました。移す前の出番日に「休変」を入れます。`);
+  }
+  // 外した：となりに残った相方を消すか聞く
+  const leftover = (word, test) => {
+    const pairs = near.filter(x => test(get(x)) && (word === '出変' ? !isOwnShift(x) : isOwnShift(x)));
     if (!pairs.length) return;
-    confirmDialog('出変も消しますか？', `${md(d)}の休変を外しました。となりの${pairs.map(md).join('・')}に出変が残っています。出番変更を取り消したのなら、出変も消してください。`, '出変を消す', () => {
+    confirmDialog(`${word}も消しますか？`, `${md(d)}の${word === '出変' ? '休変' : '出変'}を外しました。となりの${pairs.map(md).join('・')}に${word}が残っています。出番変更を取り消したのなら、${word}も消してください。`, `${word}を消す`, () => {
       const s2 = Object.assign({}, data.sales); for (const x of pairs) s2[x] = '';
-      update(Object.assign({}, data, { sales: s2 })); toast(`${pairs.map(md).join('・')}の出変を消しました`);
+      update(Object.assign({}, data, { sales: s2 })); toast(`${pairs.map(md).join('・')}の${word}を消しました`);
     });
-  }
+  };
+  if (Values.isOff(prev) && !Values.isOff(v)) return leftover('出変', isChg);
+  // 出変の日に営収を入れた時（乗務した）は外したのではないので聞かない
+  if (isChg(prev) && !isChg(v) && !Values.isRevenue(v)) return leftover('休変', x => Values.isOff(x));
 }
 /** ほかの班の予定を見ている時に日付を押した時：乗務・当番・天気だけ出す（入力はしない） */
 function otherDayDialog(d) {
