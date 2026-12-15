@@ -375,7 +375,7 @@ function cellHtml(d, led, red, marks, today, simple, other) {
   if (other) marks = new Map();
   // ㊒（有給付与日）は乗務の班の後ろに付ける
   h += `<div class="drv">${Shift.workingDrivers(d)}${marks.has(d) ? '<span class="gm">㊒</span>' : ''}</div><div class="duty">${Shift.dutyOfficer(d)}${memo ? '<span class="mm" title="メモあり">㋱</span>' : ''}</div>` +
-    `<div class="val${Values.isRevenue(value) ? ' rev' : ''}" style="background:${vbg}">${esc(dayLabel(d, value, p))}</div></div>`;
+    `<div class="val${Values.isRevenue(value) ? ' rev' : ''}" style="background:${vbg}${other ? ';visibility:hidden' : ''}">${esc(dayLabel(d, value, p))}</div></div>`;
   return h;
 }
 
@@ -782,7 +782,7 @@ function renderHeader() {
   const vm = viewMode();
   if (vm !== 'own') {
     if (!band) { band = document.createElement('div'); band.id = 'viewBand'; $('#top').appendChild(band); }
-    band.textContent = vm === 'other' ? `👀 ${Shift.PATTERN_LABELS[p] || p}の予定を表示中（自分の記録は出しません。今の自分：${ownLabel()}）`
+    band.textContent = vm === 'other' ? `👀 ${Shift.PATTERN_LABELS[p] || p}の予定を表示中（自分は${ownLabel()}）`
       : `👀 ${dn ? '日勤・夜勤' : '隔日'}の記録を表示中（今の自分：${ownLabel()}）`;
   } else if (band) band.remove();
   sw.querySelectorAll('button').forEach(b => b.classList.toggle('on', (b.dataset.simple === '1') === simpleMode));
