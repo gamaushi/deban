@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v56（2026/12/15）';
+const APP_VERSION = 'v57（2026/12/15）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -239,6 +239,7 @@ function submit(date, raw) {
   if (Values.isPaid(value) && p !== DAILY_NIGHT && !Shift.isShiftDay(date, p)) return { ok: false, msg: '⚠️ 有給は出番日にのみ入力できます。' };
   // 出番変更：出変は出番でない日（乗務する先の日）だけ、隔日の休（休変）は出番日（移す前の日）だけ
   if (value === '出変' && p !== DAILY_NIGHT && Shift.isShiftDay(date, p)) return { ok: false, msg: '⚠️ 出番日には出変を入力できません（出変は、出番でない日に乗務する時に入れます）。' };
+  if (Values.isWork(value) && p !== DAILY_NIGHT && !Shift.isShiftDay(date, p)) return { ok: false, msg: '⚠️ 出は出番日にのみ入力できます（出番でない日に乗務する時は「出変」を入れます）。' };
   if (Values.isOff(value) && p !== DAILY_NIGHT && !Shift.isShiftDay(date, p)) return { ok: false, msg: '⚠️ 休変は出番日にのみ入力できます（出番を別の日に移した時に、移す前の日に入れます）。' };
   if (value === '出変' && p === DAILY_NIGHT && !paidBlockedDay(date)) return { ok: false, msg: '⚠️ 日勤・夜勤は平日に出変を入力できません（もともと出番の日です）。' };
   if (Values.isPaid(value) && p === DAILY_NIGHT && paidBlockedDay(date)) return { ok: false, msg: '⚠️ 日勤・夜勤は土日祝に有給を取得できません。' };
@@ -838,14 +839,14 @@ function dayDialog(d) {
   if (red) info += `<div style="font-size:14px;color:red">赤枠：残っている公出の日</div>`;
   // 有給・欠勤を入れられない日：日勤・夜勤は土日祝、隔日は出番でない日
   const noPaid = dn ? paidBlockedDay(d) : !Shift.isShiftDay(d, p);
-  if (noPaid) info += `<div style="font-size:14px;color:red">${dn ? '土日祝は' : '出番の日ではないので、'}有給・欠勤${dn ? '' : '・休変'}を入力できません</div>`;
+  if (noPaid) info += `<div style="font-size:14px;color:red">${dn ? '土日祝は' : '出番の日ではないので、'}${dn ? '' : '出・'}有給・欠勤${dn ? '' : '・休変'}を入力できません</div>`;
   // 出変を入れられない日：隔日は出番日、日勤・夜勤は平日（どちらも、もともと出番の日）
   const noChange = dn ? !paidBlockedDay(d) : Shift.isShiftDay(d, p);
   // 今の入力は入力欄に入れておく（営収は数字、出・有給などはその文字）
   const init = Values.isRevenue(current) ? String(Values.revenue(current)) : String(current || '');
   const words = dn ? ['出', '休', '有給', '欠勤', '出変', 'クリア'] : ['出', '有給', '欠勤', '出変', '休', 'クリア'];
-  // 押せないボタン：有給・欠勤（隔日は休変も）は noPaid の日、出変は noChange の日
-  const blocked = x => (noPaid && (x === '有給' || x === '欠勤' || (!dn && x === '休'))) || (noChange && x === '出変');
+  // 押せないボタン：有給・欠勤（隔日は出・休変も）は noPaid の日、出変は noChange の日
+  const blocked = x => (noPaid && (x === '有給' || x === '欠勤' || (!dn && (x === '休' || x === '出')))) || (noChange && x === '出変');
   const wLabel = x => !dn && x === '休' ? '休変' : x;   // 隔日の「休」ボタンは「休変」と出す（保存は「休」）
   const body = info +
     `<div class="field" style="margin-top:6px"><div class="inwrap">` +
@@ -1243,7 +1244,7 @@ function renderSetting() {
       <div style="font-size:14px">Safariの共有ボタン（□↑）→「ホーム画面に追加」で、アプリのように全画面で使えます。ホーム画面から開くと、しばらく使わなくてもデータが消されにくくなります。</div></div>`}
     <div class="card" style="background:#F8F8FF"><h2>📖 使い方</h2><ul class="help">
       <li><b>入力</b>　日付をタップ → 営収の金額を入れて「保存」。出・休・有給・欠勤・出変は、ボタンを押すだけで記録されます。</li>
-      <li><b>出番変更（隔日）</b>　乗務する先の日（出番でない日）に「出変」、移す前の出番日に「休変」を入れます（2つで1組）。締め日をまたいで移すと、その期間の合計日数と公出の数が変わります。出変は出番日には、休変は出番でない日には入れられません。</li>
+      <li><b>出番変更（隔日）</b>　乗務する先の日（出番でない日）に「出変」、移す前の出番日に「休変」を入れます（2つで1組）。締め日をまたいで移すと、その期間の合計日数と公出の数が変わります。出・有給・欠勤・休変は出番日だけ、出変は出番でない日だけに入れられます。「出」は、乗務する（した）出番日で営収がまだの日に使います。</li>
       <li><b>メモ</b>　入力画面の一番下に書き、「保存」で保存します。メモがある日は <b style="color:#7B1FA2">㋱</b> が付きます。</li>
       <li><b>色と印</b>　濃い紫＝営収あり、薄い赤＝有給、赤＝欠勤、赤枠＝残っている公出、㊒＝有給の付与日。</li>
       <li><b>締め期間</b>　前月19日〜当月18日（&lt;18&gt; が締め日）。上の年月をタップすると、好きな月へ移動できます。</li>
