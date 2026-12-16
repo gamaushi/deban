@@ -252,18 +252,20 @@ class Ledger {
     const days = vs.filter(x => Values.isRevenue(x[1]) || Values.isWork(x[1]) || Values.isPaid(x[1]) || Values.isAbsent(x[1])).length;
     return Math.max(0, days - Shift.baseLimit(ymM(ym), true));
   }
-  /** 公出消化扱いの有給（隔日は2026/4/19以降、日勤・夜勤は全期間）。欠勤が先に公出を消し、残った公出の数だけ日付の早い有給から公出消になる */
+  /**
+   * 公出消の日（隔日は2026/4/19以降、日勤・夜勤は全期間）。公出がある期間に休んだ日は、届けがなくても公出の取り消しになり欠勤にはならない（会社のルール）。
+   * 公出の数だけ、まず日付の早い欠勤から、残りは日付の早い有給から公出消にする（保存する値は「欠勤」「有給」のまま）。
+   * 欠勤を先にするのは、欠勤の記録が消えるほうが得で、有給は普通の有給として手当が出るため
+   */
   consumedPaidIn(ym) {
     if (this._consumed.has(ym)) return this._consumed.get(ym);
     let r = new Set();
-    if (this.dailyNight) {
+    if (this.dailyNight || Shift.isNewRulePeriod(ym)) {
       const vs = this.valuesIn(ym);
-      const slot = Math.max(0, this.dailyNightInitialExtra(ym) - vs.filter(x => Values.isAbsent(x[1])).length);
-      r = new Set(vs.filter(x => Values.isPaid(x[1])).slice(0, slot).map(x => x[0]));
-    } else if (Shift.isNewRulePeriod(ym)) {
-      const vs = this.valuesIn(ym);
-      const slot = Math.max(0, this.initialExtra(ym) - vs.filter(x => Values.isAbsent(x[1])).length);
-      r = new Set(vs.filter(x => Values.isPaid(x[1])).slice(0, slot).map(x => x[0]));
+      let slot = this.dailyNight ? this.dailyNightInitialExtra(ym) : this.initialExtra(ym);
+      const abs = vs.filter(x => Values.isAbsent(x[1])).slice(0, slot).map(x => x[0]);
+      slot -= abs.length;
+      r = new Set(abs.concat(vs.filter(x => Values.isPaid(x[1])).slice(0, Math.max(0, slot)).map(x => x[0])));
     }
     this._consumed.set(ym, r); return r;
   }
@@ -284,7 +286,7 @@ class Ledger {
   displayValue(d) {
     const v = this.store[d];
     if (v === undefined) return '';
-    return Values.isPaid(v) && this.isConsumed(d) ? '公出消' : v;
+    return (Values.isPaid(v) || Values.isAbsent(v)) && this.isConsumed(d) ? '公出消' : v;
   }
   /** 赤枠（残っている公出の日） */
   publicDutyDates(ym) {
@@ -296,10 +298,9 @@ class Ledger {
       const initial = this.initialExtra(ym);
       const newRule = Shift.isNewRulePeriod(ym);
       const vs = this.valuesIn(ym);
-      const absent = vs.filter(x => Values.isAbsent(x[1])).length;
-      const consumed = this.consumedPaidIn(ym);
-      const paid = vs.filter(x => Values.isPaid(x[1]) && (!newRule || consumed.has(x[0]))).length;
-      const extra = initial - Math.min(absent + paid, initial);
+      // 新しいルールの期間は公出消の日（欠勤・有給）の数だけ、それより前は欠勤と有給の数だけ公出が消える
+      const used = newRule ? this.consumedPaidIn(ym).size : vs.filter(x => Values.isAbsent(x[1]) || Values.isPaid(x[1])).length;
+      const extra = initial - Math.min(used, initial);
       r = new Set(shiftDays.slice().sort().reverse().slice(0, extra));
     }
     this._red.set(ym, r); return r;
@@ -321,9 +322,9 @@ class Ledger {
     const records = vs.filter(x => Values.isRevenue(x[1])).sort((a, b) => a[0] < b[0] ? 1 : -1);
     const scheduled = vs.filter(x => Values.isWork(x[1])).length;
     const paidAll = vs.filter(x => Values.isPaid(x[1]));
-    const consumedPaid = paidAll.filter(x => consumed.has(x[0])).length;
-    const paid = paidAll.length - consumedPaid;
-    const absent = vs.filter(x => Values.isAbsent(x[1])).length;
+    const paid = paidAll.filter(x => !consumed.has(x[0])).length;
+    const consumedPaid = consumed.size;   // 公出取消し（公出消になった欠勤・有給）
+    const absent = vs.filter(x => Values.isAbsent(x[1]) && !consumed.has(x[0])).length;   // 公出消になった欠勤は数えない
     const extraCount = Math.max(0, records.length - base);
     let baseRev = 0, extraRev = 0, baseCount = 0;
     records.forEach((r, i) => { if (i < extraCount) extraRev += Values.revenue(r[1]); else { baseRev += Values.revenue(r[1]); baseCount++; } });
@@ -351,9 +352,9 @@ class Ledger {
     const scheduledList = vs.filter(x => Values.isWork(x[1]));
     const consumed = this.consumedPaidIn(ym);
     const paidAll = vs.filter(x => Values.isPaid(x[1]));
-    const consumedPaid = paidAll.filter(x => consumed.has(x[0])).length;
-    const paid = paidAll.length - consumedPaid;   // 公出消の分は有給に数えない
-    const absent = vs.filter(x => Values.isAbsent(x[1])).length;
+    const paid = paidAll.filter(x => !consumed.has(x[0])).length;   // 公出消の分は有給に数えない
+    const consumedPaid = consumed.size;   // 公出取消し（公出消になった欠勤・有給）
+    const absent = vs.filter(x => Values.isAbsent(x[1]) && !consumed.has(x[0])).length;   // 公出消になった欠勤は数えない
     const all = records.map(x => [x[0], Values.revenue(x[1])]).concat(scheduledList.map(x => [x[0], 0]))
       .sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
     const extraDays = Math.max(0, all.length - base);

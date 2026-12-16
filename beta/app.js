@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v67（2026/12/16）';
+const APP_VERSION = 'v68（2026/12/16）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -305,15 +305,18 @@ function paidNote(date, value, ym, before) {
   const led = ledger(), after = led.consumedPaidIn(ym), md = d => `${dMonth(d)}/${dDay(d)}`;
   const out = [];
   if (Values.isPaid(value) && after.has(date)) out.push('🔶 公出を1回消化しました（有給残は減りません）。');
-  const toPaid = [], toConsumed = [];
+  if (Values.isAbsent(value) && after.has(date)) out.push('🔶 公出がある期間なので公出消になりました（欠勤にはなりません）。');
+  const back = [], toConsumed = [];
   for (const d of Shift.datesOf(ym)) {
-    if (d === date || !Values.isPaid(led.store[d] == null ? '' : led.store[d])) continue;
-    if (before.has(d) && !after.has(d)) toPaid.push(md(d));
-    if (!before.has(d) && after.has(d)) toConsumed.push(md(d));
+    const v = led.store[d] == null ? '' : led.store[d];
+    if (d === date || !(Values.isPaid(v) || Values.isAbsent(v))) continue;
+    const w = Values.isPaid(v) ? '有給' : '欠勤';
+    if (before.has(d) && !after.has(d)) back.push(`${md(d)}が公出消から${w}に`);
+    if (!before.has(d) && after.has(d)) toConsumed.push(`${md(d)}が${w}から公出消に`);
   }
-  if (toPaid.length) out.push(`🔁 ${toPaid.join('・')}が公出消から有給に変わりました。`);
-  if (toConsumed.length) out.push(`🔁 ${toConsumed.join('・')}が有給から公出消に変わりました。`);
-  if ((toPaid.length || toConsumed.length) && after.size) out.push(`（公出消は日付の早い有給から：${[...after].sort().map(md).join('・')}）`);
+  if (back.length) out.push(`🔁 ${back.join('、')}変わりました。`);
+  if (toConsumed.length) out.push(`🔁 ${toConsumed.join('、')}変わりました。`);
+  if ((back.length || toConsumed.length) && after.size) out.push(`（公出消は欠勤が先、次に日付の早い有給：${[...after].sort().map(md).join('・')}）`);
   return out.length ? out.join('\n') : null;
 }
 
@@ -1487,7 +1490,7 @@ function renderSetting() {
       <li><b>締め期間</b>　前月19日〜当月18日（&lt;18&gt; が締め日）。上の年月をタップすると、好きな月へ移動できます。</li>
       <li><b>有給取得のリスト</b>　集計欄の有給残の横にある「有給取得リスト」をタップ。付与期間ごとに、取った日・公出消・予定が古い順に並びます。日付を押すとその日へ移動します。</li>
       <li><b>営収取込</b>　集計欄の「📷 営収取込」で、会社の端末の「指導用データ」を撮影すると、その期間の営収をまとめて入れます（合言葉が必要）。</li>
-      <li><b>公出と有給</b>　公出が残っている月は、有給を入れると「公出消」になり、有給にはなりません。<br>※隔日勤務は 2026/4/19 からのルールです。</li>
+      <li><b>公出と有給・欠勤</b>　公出が残っている期間に休んだ日は、届けがなくても公出の取り消しになり、欠勤にはなりません。欠勤・有給を入れると「公出消」と表示されます（有給残は減らず、欠勤数にも数えません）。公出の数だけ、まず欠勤、次に日付の早い有給から公出消になります。あとで出番変更で公出の数が変わると、自動で付け直します。<br>※隔日勤務は 2026/4/19 からのルールです。</li>
       <li><b>日勤・夜勤</b>　空欄の平日は「出」、土日祝は「休」が自動で入ります。責任出番は 乗務＋有給 が22回（1月・5月は20回）以上でクリア。土日祝は有給を取れません。</li>
     </ul></div>
   </div>`;
