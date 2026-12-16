@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v69（2026/12/16）';
+const APP_VERSION = 'v70（2026/12/17）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -457,6 +457,8 @@ function summaryHtml(s, p) {
     // 締め日をまたいで出番を移した時など、班の決まった出番日の数と違う時は、その差を添える
     if (s.shiftChange) r1.push(it(`出番変更${s.shiftChange > 0 ? '＋' : '−'}${Math.abs(s.shiftChange)}`, 'c-orange b'));
     // 締め日を過ぎた期間に、何も入っていない出番日が残っていたら知らせる（休変などの入れ忘れ）
+    // 出番を移したのに、移す前の出番日に休変がない日（過去の期間も）。ボタンで休変にできる
+    if (s.missedOff.length) r1.push(`<span class="c-alert" style="white-space:normal">⚠ 休変の入れ忘れ？ ${s.missedOff.map(x => `${dMonth(x.date)}/${dDay(x.date)}（${dMonth(x.moved)}/${dDay(x.moved)}に乗務）<button class="paidlink chip" data-off="${x.date}">休変にする</button>`).join(' ')}</span>`);
     if (s.blankShiftDays.length) r1.push(it(`⚠ 空欄の出番日：${s.blankShiftDays.map(d => `${dMonth(d)}/${dDay(d)}`).join('・')}（休んだ日なら休変・有給・欠勤を入れてください）`, 'c-alert'));
   }
   r1.push(ylink);
@@ -839,6 +841,12 @@ monthsEl.addEventListener('click', e => {
   if (e.target.closest('[data-home]')) { scrollToMonth(ymNow(), true); return; }
   const pl = e.target.closest('[data-paid]');
   if (pl) { showPaidList(+pl.dataset.paid); return; }
+  const off = e.target.closest('[data-off]');
+  if (off) {
+    const d = off.dataset.off, r = submit(d, '休');
+    toast(r.ok ? `${dMonth(d)}/${dDay(d)}を休変にしました` + (r.msg ? '\n' + r.msg : '') : r.msg);
+    return;
+  }
   const yt = e.target.closest('[data-yt]');
   if (yt) { showYearTable(+yt.dataset.yt); return; }
   const kl = e.target.closest('[data-kl]');
