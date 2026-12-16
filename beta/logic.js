@@ -246,6 +246,24 @@ class Ledger {
     });
     this._actual.set(ym, r); return r;
   }
+  /**
+   * 休変の入れ忘れらしい出番日 [{ date, moved }]（過去の期間も含む）：今日より前の出番日が空欄か「出」のまま（営収なし）で、
+   * となりの出番でない日（moved）に乗務の記録（出変・出・営収）があり、その日の相方の休変がどちらのとなりにもない
+   */
+  missedOffDays(ym) {
+    const today = todayIso(), st = this.store, out = [];
+    const get = x => st[x] == null ? '' : String(st[x]).trim();
+    const worked = x => { const n = Values.norm(get(x)); return n === '出変' || n === '出' || Values.isRevenue(get(x)); };
+    for (const d of Shift.datesOf(ym)) {
+      if (d >= today || !this.isShift(d) || !(get(d) === '' || Values.isWork(get(d)))) continue;
+      for (const x of [addDays(d, -1), addDays(d, 1)]) {
+        if (this.isShift(x) || !worked(x)) continue;
+        if ([addDays(x, -1), addDays(x, 1)].some(y => this.isShift(y) && Values.isOff(get(y)))) continue;
+        out.push({ date: d, moved: x }); break;
+      }
+    }
+    return out;
+  }
   initialExtra(ym) { return Math.max(0, this.actualShiftDays(ym).length - Shift.baseLimit(ymM(ym), false)); }
 
   /** 日勤・夜勤の公出の数：（出番＋有給＋欠勤の日）が責任出番を超えた分。有給・欠勤の日も、もともと出番だった日として数える */
@@ -317,8 +335,10 @@ class Ledger {
     const planned = Shift.datesOf(ym).filter(d => this.isShift(d)).length;   // 班の決まった出番日の数
     // 締め日を過ぎた期間で、何か入力がある（使い始めている）のに空欄のままの出番日
     const ended = Shift.periodEnd(ym) < iso(new Date().getFullYear(), new Date().getMonth() + 1, new Date().getDate());
+    // 休変の入れ忘れらしい日は全期間で知らせる。それ以外の空欄は v69 以降の締めの期間だけ
+    const missedOff = this.missedOffDays(ym), missedSet = new Set(missedOff.map(x => x.date));
     const blankShiftDays = ended && Shift.periodEnd(ym) >= Shift.BLANK_WARN_FROM && this.valuesIn(ym).length
-      ? Shift.datesOf(ym).filter(d => this.isShift(d) && (this.store[d] == null || String(this.store[d]).trim() === '')) : [];
+      ? Shift.datesOf(ym).filter(d => this.isShift(d) && !missedSet.has(d) && (this.store[d] == null || String(this.store[d]).trim() === '')) : [];
     const vs = this.valuesIn(ym);
     const consumed = this.consumedPaidIn(ym);
     const records = vs.filter(x => Values.isRevenue(x[1])).sort((a, b) => a[0] < b[0] ? 1 : -1);
@@ -334,7 +354,7 @@ class Ledger {
     const baseShifts = Math.max(0, records.length + scheduled - extraCount);
     return {
       ym, dailyNight: false, periodStart: Shift.periodStart(ym), periodEnd: Shift.periodEnd(ym), base,
-      shiftTotal: total, shiftBase: Math.min(total, base), shiftExtra: Math.max(0, total - base), shiftChange: total - planned, blankShiftDays,
+      shiftTotal: total, shiftBase: Math.min(total, base), shiftExtra: Math.max(0, total - base), shiftChange: total - planned, blankShiftDays, missedOff,
       baseRevenue: baseRev, extraRevenue: extraRev, totalRevenue: baseRev + extraRev,
       baseShifts, extraCount, absent, paid, consumedPaid, remainingToClear: base - (baseShifts + paid),
       scheduledWork: scheduled, actualWork: records.length,
