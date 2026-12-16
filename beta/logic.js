@@ -107,6 +107,8 @@ const Shift = {
   START: '2025-01-01',
   DUTY_PATTERNS: ['1-4', '2-5', '1-3', '2-4', '3-5'],
   NEW_RULE_DATE: '2026-04-19',
+  /** 空欄の出番日の注意を出し始める締め日（v69）。それより前の期間は、休変を入れる前の古い記録なので注意しない */
+  BLANK_WARN_FROM: '2026-12-18',
   PATTERN_KEYS: [DAILY_NIGHT, '1', '2', '3', '4', '5', '1-3', '2-4', '3-5', '1-4', '2-5'],
   PATTERN_LABELS: {
     [DAILY_NIGHT]: '日勤・夜勤', '1': '1班', '2': '2班', '3': '3班', '4': '4班', '5': '5班',
@@ -315,12 +317,13 @@ class Ledger {
     const planned = Shift.datesOf(ym).filter(d => this.isShift(d)).length;   // 班の決まった出番日の数
     // 締め日を過ぎた期間で、何か入力がある（使い始めている）のに空欄のままの出番日
     const ended = Shift.periodEnd(ym) < iso(new Date().getFullYear(), new Date().getMonth() + 1, new Date().getDate());
-    const blankShiftDays = ended && this.valuesIn(ym).length
+    const blankShiftDays = ended && Shift.periodEnd(ym) >= Shift.BLANK_WARN_FROM && this.valuesIn(ym).length
       ? Shift.datesOf(ym).filter(d => this.isShift(d) && (this.store[d] == null || String(this.store[d]).trim() === '')) : [];
     const vs = this.valuesIn(ym);
     const consumed = this.consumedPaidIn(ym);
     const records = vs.filter(x => Values.isRevenue(x[1])).sort((a, b) => a[0] < b[0] ? 1 : -1);
-    const scheduled = vs.filter(x => Values.isWork(x[1])).length;
+    // 乗務の予定：出番日の「出」と、出番でない日の「出変」（営収がまだの日）
+    const scheduled = vs.filter(x => Values.isWork(x[1]) || Values.norm(x[1]) === '出変').length;
     const paidAll = vs.filter(x => Values.isPaid(x[1]));
     const paid = paidAll.filter(x => !consumed.has(x[0])).length;
     const consumedPaid = consumed.size;   // 公出取消し（公出消になった欠勤・有給）
