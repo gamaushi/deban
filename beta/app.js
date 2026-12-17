@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v80（2026/12/17）';
+const APP_VERSION = 'v81（2026/12/17）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -36,6 +36,17 @@ const storeFor = p => p === DAILY_NIGHT ? data.dailyNight : data.sales;
 // 拘束時間も隔日用（kousoku）と日勤・夜勤用（kousokuDN）に分けて保存する。今選んでいる勤務の方を使う
 const kKey = () => pattern() === DAILY_NIGHT ? 'kousokuDN' : 'kousoku';
 const kStore = () => data[kKey()] || {};
+/**
+ * 乗務の記録がない日か（v81）：出番の日（隔日は自分の班の出番日、日勤・夜勤は平日）でもなく、営収・出・出変もない日。
+ * そういう日の拘束時間は入れ間違いか出変の入れ忘れなので、合計・回数・チェックには数えず、リストで知らせる（勝手には消さない）
+ */
+function kousokuNoRecord(d) {
+  const dn = pattern() === DAILY_NIGHT, v = ledger().displayValue(d), n = Values.norm(v);
+  const sched = dn ? (dow(d) !== 0 && dow(d) !== 6 && !Holidays.isHoliday(d)) : isOwnShift(d);
+  return !sched && !(Values.isRevenue(v) || n === '出' || n === '出変');
+}
+/** 合計などに数える拘束時間（乗務の記録がない日を除く） */
+const kStoreCounted = () => { const ks = kStore(), out = {}; for (const d of Object.keys(ks)) if (!kousokuNoRecord(d)) out[d] = ks[d]; return out; };
 function ledger() {
   if (!ledgerCache) ledgerCache = new Ledger(storeFor(pattern()), pattern(), data.hireDate, pattern() === DAILY_NIGHT ? null : ownHist(), otherPaidUsage(pattern()));
   return ledgerCache;
@@ -407,7 +418,7 @@ function cellHtml(d, led, red, marks, today, simple, other) {
 /** 拘束集計の行：合計／上限、残り、平均、最長、この先の見込み。入力がない期間は出さない（今の期間だけ案内を出す） */
 function kousokuItems(s, p) {
   const dn = p === DAILY_NIGHT, ps = s.periodStart, pe = s.periodEnd, today = todayIso();
-  const k = Kousoku.summary(kStore(), ps, pe, dn);
+  const k = Kousoku.summary(kStoreCounted(), ps, pe, dn);
   const it = (t, cls) => `<span class="${cls || ''}">${esc(t)}</span>`;
   const klink = `<button class="paidlink chip" data-kl="${s.ym}">⏱ 拘束時間リスト</button>`;
   if (!k.count) return today >= ps && today <= pe ? [`<span class="c-gray" style="white-space:normal">未入力（「営収取込」で一緒に読み取れます）</span>`, `<span>${klink}</span>`] : null;
@@ -629,7 +640,7 @@ function showKousokuList(ym) {
     const work = Values.isRevenue(v) || n === '出' || n === '出変';
     if (!ks[d] && !work && !sched) continue;               // 出番でも拘束の記録もない日は出さない
     const what = Values.isRevenue(v) ? `${yen(Values.revenue(v))}円` : (v ? dayLabel(d, v, p) : (d > today ? '予定' : ''));
-    rows.push({ d, what, input: !!ks[d] || !off });
+    rows.push({ d, what, input: !!ks[d] || !off, nr: !work && !sched });   // nr：乗務の記録がない日（拘束時間があっても数えない）
   }
   const F = Kousoku.fmt;
   const body = `<div class="klhead" id="klSum"></div>
@@ -637,23 +648,26 @@ function showKousokuList(ym) {
     <div class="kllist">${rows.map((x, i) => `<div class="klrow${x.d === today ? ' td' : ''}">
       <span class="kld">${dMonth(x.d)}/${dDay(x.d)}<small>(${WEEK[dow(x.d)]})</small></span>
       <span class="klw">${esc(x.what)}</span>
-      ${x.input ? `<input class="inp klin" data-d="${x.d}" autocomplete="off" placeholder="--:--" value="${esc(ks[x.d] || '')}">` : '<span class="kldash">―</span>'}
+      ${x.input ? `<input class="inp klin" data-d="${x.d}"${x.nr ? ' data-nr="1"' : ''} autocomplete="off" placeholder="--:--" value="${esc(ks[x.d] || '')}">` : '<span class="kldash">―</span>'}
       <span class="klnote" data-n="${x.d}"></span></div>`).join('') || '<div style="padding:10px 0;color:#666">この期間には出番の日がありません。</div>'}</div>`;
   const recalc = ov => {
     let total = 0, cnt = 0, bad = 0;
     // 1回ごとのチェックは、画面の値も入れた全部の記録で計算する（前後の出番は期間外も見る）
     // 打っている途中（数字が4つそろう前）の行は、まだ前の値のままとして扱う
     const cur = Object.assign({}, ks);
-    ov.querySelectorAll('.klin').forEach(el => { if (typingTime(el)) return; const m = Kousoku.parse(el.value.trim()); if (m === null) delete cur[el.dataset.d]; else cur[el.dataset.d] = Kousoku.fmt(m); });
+    ov.querySelectorAll('.klin[data-nr]').forEach(el => { delete cur[el.dataset.d]; });   // 乗務の記録がない日はチェックにも使わない
+    ov.querySelectorAll('.klin:not([data-nr])').forEach(el => { if (typingTime(el)) return; const m = Kousoku.parse(el.value.trim()); if (m === null) delete cur[el.dataset.d]; else cur[el.dataset.d] = Kousoku.fmt(m); });
     const chk = Kousoku.checks(cur, dn);
     ov.querySelectorAll('.klin').forEach(el => {
       const t = el.value.trim(), m = Kousoku.parse(t), note = ov.querySelector(`[data-n="${el.dataset.d}"]`);
       const typing = typingTime(el);
       el.classList.toggle('err', !!t && m === null && !typing);
       note.textContent = ''; note.className = 'klnote';
-      if (typing) { const o = Kousoku.parse(ks[el.dataset.d]); if (o !== null) { total += o; cnt++; } return; }   // 打っている途中は判定を出さない
-      if (!t) { note.textContent = el.dataset.d <= today ? '未入力' : ''; note.classList.add('gray'); return; }
+      const nr = !!el.dataset.nr;
+      if (typing) { if (nr) return; const o = Kousoku.parse(ks[el.dataset.d]); if (o !== null) { total += o; cnt++; } return; }   // 打っている途中は判定を出さない
+      if (!t) { note.textContent = el.dataset.d <= today && !nr ? '未入力' : ''; note.classList.add('gray'); return; }
       if (m === null) { bad++; if (!typing) { note.textContent = '形が違います'; note.classList.add('red'); } return; }
+      if (nr) { note.textContent = '⚠ 乗務の記録がない日（合計に数えません）'; note.classList.add('red'); return; }
       total += m; cnt++;
       const day = m >= 1440 ? `＝${Kousoku.label(m)}　` : '';
       const cs = chk[el.dataset.d] || [];
