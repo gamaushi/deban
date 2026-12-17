@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v84（2026/12/17）';
+const APP_VERSION = 'v85（2026/12/17）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -464,7 +464,7 @@ function summaryHtml(s, p) {
   // 隔日の集計は、その期間の自分の班（期間の終わりの日の班）で出す
   const r1 = [it(`${Shift.PATTERN_LABELS[s.dailyNight || ownHann(pe) === DAILY_NIGHT ? p : ownHann(pe)]}：${dMonth(ps)}/${dDay(ps)}～${dMonth(pe)}/${dDay(pe)}`)];
   const ylink = `<span><button class="paidlink chip" data-yt="${ymY(s.ym)}">📅 年間出番表</button></span>`;
-  if (s.dailyNight) { r1.push(it(`責任出番：${s.base}回`)); r1.push(it(`平日${s.weekdays}日（祝${s.weekdayHolidays}）土${s.saturdays} 日${s.sundays}`)); }
+  if (s.dailyNight) { r1.push(it(`責任出番：${s.base}出番`)); r1.push(it(`平日${s.weekdays}日（祝${s.weekdayHolidays}）土${s.saturdays} 日${s.sundays}`)); }
   else {
     // 公出を取り消した（公出消の日がある）時は、それが分かるように書く（v77）
     const kc = Math.min(s.consumedPaid || 0, s.shiftExtra);
@@ -480,9 +480,10 @@ function summaryHtml(s, p) {
   if (!s.dailyNight) r1.push(`<span><button class="paidlink chip" data-legend>❓ マスの見かた</button></span>`);
   const r2 = [];
   if (s.dailyNight) {
-    r2.push(it(s.scheduledExtra > 0 ? `予定：${s.scheduledBase}回＋公出${s.scheduledExtra}回` : `予定出番：${s.scheduledWork}回`));
-    r2.push(it(`乗務：${s.actualWork}回` + (s.actualExtra > 0 ? `（公出${s.actualExtra}）` : '')));
-    r2.push(it(`欠勤：${s.absent}回`, 'c-red'));
+    // 日勤・夜勤も単位を「出番」にそろえる（v85）
+    r2.push(it(s.scheduledExtra > 0 ? `予定：${s.scheduledBase}出番＋公出${s.scheduledExtra}` : `予定：${s.scheduledWork}出番`));
+    r2.push(it(`乗務：${s.actualWork}出番` + (s.actualExtra > 0 ? `（公出${s.actualExtra}）` : '')));
+    r2.push(it(`欠勤：${s.absent}出番`, 'c-red'));
     r2.push(it(`有給：${s.paid}出番`));
     if (s.consumedPaid > 0) r2.push(it(`公出取消し：${s.consumedPaid}出番`, 'c-orange b'));
   } else {
@@ -492,13 +493,13 @@ function summaryHtml(s, p) {
     if (Shift.isNewRulePeriod(s.ym) && s.consumedPaid > 0) r2.push(it(`公出取消し：${s.consumedPaid}出番`, 'c-orange b'));
   }
   if (s.remainingToClear <= 0) { const over = -s.remainingToClear; r2.push(it('責任出番：クリア' + (s.dailyNight && over > 0 ? `（+${over}）` : ''), 'c-green b')); }
-  else r2.push(it(`クリアまで：${s.remainingToClear}${s.dailyNight ? '回' : '出番'}`, 'c-amber b'));
+  else r2.push(it(`クリアまで：${s.remainingToClear}出番`, 'c-amber b'));
   // 有給残はタップすると有給取得のリストを出す
   // リンクは「有給取得リスト」の部分だけ
   const plink = `<button class="paidlink chip" data-paid="${s.ym}">🌴 有給取得リスト</button>`;
   if (!s.hasHireDate) r2.push(`<span class="c-gray">有給残：--${plink}</span>`);
   else r2.push(`<span><b class="c-orange">有給残：${s.paidRemaining ? s.paidRemaining.shifts : 0}出番</b>${plink}</span>`);
-  if (s.dailyNight && s.shortage > 0) r2.push(it(`⚠ 予定が${s.shortage}回不足`, 'c-alert b'));
+  if (s.dailyNight && s.shortage > 0) r2.push(it(`⚠ 予定が${s.shortage}出番不足`, 'c-alert b'));
   const r3 = [];
   if (!s.dailyNight || s.extraCount > 0) { r3.push(it(`出番：${yen(s.baseRevenue)}円`)); r3.push(it(`公出：${yen(s.extraRevenue)}円`)); }
   r3.push(it(`月間：${yen(s.totalRevenue)}円`, 'b'));
@@ -607,7 +608,7 @@ function showYearTable(year) {
   };
   // 前の年から5年先までを一度に並べ、開いた時は今年の表を一番上にする
   const thisYear = dYear(todayIso()), FIRST = thisYear - 1, LAST = thisYear + 5;
-  const note = `<div class="ytnote">※ 月は給料の月（前の月の19日〜その月の18日）です。日勤・夜勤は土日祝を除いた日数です。右上の <b style="color:#B45309">+1</b> は責任出番（隔日11回・1月と5月は10回、日勤・夜勤22回・1月と5月は20回）を超える分（公出）です。</div>`;
+  const note = `<div class="ytnote">※ 月は給料の月（前の月の19日〜その月の18日）です。日勤・夜勤は土日祝を除いた日数です。右上の <b style="color:#B45309">+1</b> は責任出番（隔日11出番・1月と5月は10出番、日勤・夜勤22出番・1月と5月は20出番）を超える分（公出）です。</div>`;
   let all = ''; for (let y = FIRST; y <= LAST; y++) all += html(y);
   openDialog({
     title: `年間出番表<span class="ytrange">（${FIRST}〜${LAST}年）</span><button class="paidlink chip ytjump" data-ytnote aria-label="注意書きへ">※注</button>`,
@@ -1232,7 +1233,7 @@ function renderSalary() {
       <div class="frow"><span class="lbl">給与年月</span><div class="stepper"><button id="pm">◀</button><span class="v" id="pymv"></span><button id="nm">▶</button></div></div>
       <div class="note">※2026年7月分から新賃率適用</div>
       <div class="frow"><span class="lbl">責任出番</span>
-        <label class="radio"><input type="radio" name="sek" value="1">${sekHi}回</label><label class="radio"><input type="radio" name="sek" value="0">${sekLo}回</label></div>
+        <label class="radio"><input type="radio" name="sek" value="1">${sekHi}出番</label><label class="radio"><input type="radio" name="sek" value="0">${sekLo}出番</label></div>
       ${numField('uriage', '営業収入（円）')}
       ${numField('koushutsu', '公出営収（円）')}
       <div class="note">※責任出番を超えた分の営収（65%が公出手当）</div>
@@ -1305,7 +1306,7 @@ function renderSalaryDynamic() {
     badge(r.isNewWage ? '新賃金適用' : '旧賃金適用', r.isNewWage ? '#E7F7ED' : '#E8F3FC', r.isNewWage ? '#1F8A4C' : 'var(--blue)') + '</div>' +
     (r.note ? `<div style="color:#C53030;font-weight:700">${r.note}</div>` : '') +
     irow('本給・深夜手当・時間外手当', yen(w.honkyu) + '円') + irow('精勤手当', yen(w.seikin) + '円') + irow('無事故手当', yen(w.mujiko) + '円') +
-    (!cleared && !noAccident ? `<div class="note">※責任出番（${Salary.sekininCount({ kind, sekinin: st.sekinin })}回）に届いていないため、無事故手当は付きません（乗務数＋有給で判定）</div>` : '') +
+    (!cleared && !noAccident ? `<div class="note">※責任出番（${Salary.sekininCount({ kind, sekinin: st.sekinin })}出番）に届いていないため、無事故手当は付きません（乗務数＋有給で判定）</div>` : '') +
     irow('通勤手当', yen(w.tsukin) + '円') + irow('教育手当', yen(w.kyouiku) + '円') + irow('公出手当（65%）', yen(w.koushutsuTeate) + '円') +
     irow('有給手当', yen(w.yuukyuTeate) + '円') + irow('歩率（手当除く）', w.rate.toFixed(2) + '%') +
     `<div class="total"><span>総支給額</span><span class="n">${yen(w.total)}円</span></div>` +

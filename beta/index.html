@@ -265,6 +265,7 @@ table.yt tfoot th, table.yt tfoot td { color: var(--band-ink); font-weight: 700;
 .btn.ghost { background: none; color: var(--blue); padding: 8px 10px; }
 .btn.line { background: #fff; color: var(--blue); border: 1px solid #B8C4D0; }
 .btn:disabled { opacity: .45; }
+.inp:disabled { background: #EEE; color: #999; border-color: #DDD; }   /* 押せない入力欄は灰色に（v85） */
 .btn.danger { color: #C53030; }
 .big { font-size: 22px; font-weight: 700; }
 .help { margin: 0; padding-left: 1.1em; font-size: 14px; line-height: 1.6; }
@@ -360,7 +361,7 @@ table.rt th { background: var(--label-bg); text-align: center; }
 <div id="settingView" class="view" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <!-- ?v= は版の番号。更新するたびに sw.js の VERSION・app.js の APP_VERSION と同じ番号にそろえる（ブラウザが古い app.js を使い続けないように） -->
-<script src="logic.js?v=84"></script>
-<script src="app.js?v=84"></script>
+<script src="logic.js?v=85"></script>
+<script src="app.js?v=85"></script>
 </body>
 </html>
