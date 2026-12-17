@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v77（2026/12/17）';
+const APP_VERSION = 'v78（2026/12/17）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -457,8 +457,7 @@ function summaryHtml(s, p) {
   else {
     // 公出を取り消した（公出消の日がある）時は、それが分かるように書く（v77）
     const kc = Math.min(s.consumedPaid || 0, s.shiftExtra);
-    const kTxt = !kc ? `予定の公出${s.shiftExtra}` : kc >= s.shiftExtra ? `公出${s.shiftExtra}・取消し済み` : `予定の公出${s.shiftExtra}・うち${kc}取消し`;
-    r1.push(it(`合計：${s.shiftTotal}日（${s.shiftBase}出番と${kTxt}）`));
+    r1.push(it(`合計：${s.shiftTotal}日＝${s.shiftBase}出番＋予定の公出${s.shiftExtra}${kc ? `（うち${kc}取消し）` : ''}`));
     // 締め日をまたいで出番を移した時など、班の決まった出番日の数と違う時は、その差を添える
     if (s.shiftChange) r1.push(it(`出番変更${s.shiftChange > 0 ? '＋' : '−'}${Math.abs(s.shiftChange)}`, 'c-orange b'));
     // 締め日を過ぎた期間に、何も入っていない出番日が残っていたら知らせる（休変などの入れ忘れ）
