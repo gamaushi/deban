@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v83（2026/12/17）';
+const APP_VERSION = 'v84（2026/12/17）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -486,8 +486,9 @@ function summaryHtml(s, p) {
     r2.push(it(`有給：${s.paid}出番`));
     if (s.consumedPaid > 0) r2.push(it(`公出取消し：${s.consumedPaid}出番`, 'c-orange b'));
   } else {
-    r2.push(it(`出番数：${s.baseShifts}回`)); r2.push(it(`乗務した公出：${s.extraCount}回`));
-    r2.push(it(`欠勤数：${s.absent}回`, 'c-red b')); r2.push(it(`有給取得数：${s.paid}出番`));
+    // 隔日は単位を「出番」にそろえる（v84）
+    r2.push(it(`乗務：${s.baseShifts}出番`)); r2.push(it(`乗務した公出：${s.extraCount}出番`));
+    r2.push(it(`欠勤：${s.absent}出番`, 'c-red b')); r2.push(it(`有給：${s.paid}出番`));
     if (Shift.isNewRulePeriod(s.ym) && s.consumedPaid > 0) r2.push(it(`公出取消し：${s.consumedPaid}出番`, 'c-orange b'));
   }
   if (s.remainingToClear <= 0) { const over = -s.remainingToClear; r2.push(it('責任出番：クリア' + (s.dailyNight && over > 0 ? `（+${over}）` : ''), 'c-green b')); }
@@ -553,7 +554,7 @@ function otherSummaryHtml(ym, p) {
   const total = Shift.shiftDaysInPeriod(ym, p).length, base = Shift.baseLimit(ymM(ym), false);
   return `<div class="sum"><div class="srow"><div class="slabel">期間情報</div><div class="sitems">` +
     `<span>${esc(Shift.PATTERN_LABELS[p] || p)}の予定：${dMonth(ps)}/${dDay(ps)}～${dMonth(pe)}/${dDay(pe)}</span>` +
-    `<span>合計：${total}日（${Math.min(total, base)}出番と${Math.max(0, total - base)}公出）</span>` +
+    `<span>合計：${total}出番＝${Math.min(total, base)}出番＋公出${Math.max(0, total - base)}</span>` +
     `<span><button class="paidlink chip" data-yt="${ymY(ym)}">📅 年間出番表</button></span></div></div></div>`;
 }
 
@@ -739,7 +740,7 @@ function showPaidList(ym) {
       const carry = m ? Math.max(0, m.cumulative - Math.min(gr.g.days, PaidLeave.MAX_GRANT)) : null;
       const line1 = `${gr.g.days}日付与${carry === null ? '' : carry > 0 ? `＋繰越${carry}日` : '・繰越なし'}${m ? `（付与後の有給残 ${m.remainingShifts}出番）` : ''}`;
       const plan = gr.list.filter(x => !x.consumed && x.d > today).length;
-      const line2 = `使った有給：${usedDays}日（${used}回${plan ? `・うち予定${plan}回` : ''}）${cons ? `　公出消：${cons}回` : ''}`;
+      const line2 = `使った有給：${usedDays}日（${used}出番${plan ? `・うち予定${plan}出番` : ''}）${cons ? `　公出消：${cons}出番` : ''}`;
       return `<details class="plgrp"${i >= groups.length - 2 ? ' open' : ''}${i === groups.length - 1 ? ' id="plNow"' : ''}><summary><b>${head}</b><br><span style="font-size:12px;color:#555">${line1}<br>${line2}</span></summary>` +
         (gr.list.length ? gr.list.map(row).join('') : '<div style="padding:6px 4px;color:#888;font-size:13px">この期間の有給はありません</div>') + '</details>';
     }).join('');
