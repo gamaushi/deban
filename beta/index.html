@@ -103,13 +103,14 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: var(--safe
 .r1 { display: flex; align-items: center; width: 100%; line-height: 1.1; }
 .r1 .sp { flex: 1; }
 .dn { font-weight: 700; font-size: calc(21px * var(--k)); letter-spacing: -.5px; line-height: 1.1; padding: 1px 3px; border-radius: 999px; min-width: 1.25em; text-align: center; }
-.dn.cl { font-size: calc(15px * var(--k)); }
+.cell.clday { padding-top: 0; }
+.clb { align-self: stretch; margin: 0 -2px 1px; background: #2B6CB0; color: #fff; font-size: calc(10px * var(--k)); font-weight: 700; text-align: center; line-height: 1.4; white-space: nowrap; }   /* 締め日の帯（v91） */
 .simple .dn { font-size: calc(22px * var(--k)); }
 .dn.su { color: var(--sun); } .dn.sa { color: var(--sat); }
 .dn.hol { background: var(--sun); color: #fff; } .dn.td { background: var(--today); color: #fff; } .dn.hol.td { background: var(--sun); color: var(--today); }
 .gm { color: var(--orange); font-size: calc(10px * var(--k)); line-height: 1; margin-left: 2px; vertical-align: 1px; }
 .hvm { font-size: calc(11px * var(--k)); font-weight: 700; color: #444; background: #fff; border: 1px solid #888; border-radius: 3px; padding: 0 2px; margin-left: 3px; line-height: 1.25; vertical-align: 1px; }   /* 出番を移して乗務した日の印（v89。v90 から班の横） */
-.wx { font-size: calc(15px * var(--k)); line-height: 1; } .wx.sm { font-size: calc(12px * var(--k)); }
+.wx { font-size: calc(15px * var(--k)); line-height: 1; }
 .drv { font-size: calc(13px * var(--k)); font-weight: 500; color: #333; line-height: 1.1; white-space: nowrap; }
 .duty { font-size: calc(11px * var(--k)); line-height: 1.1; white-space: nowrap; }
 .duty .mm { color: #7B1FA2; font-weight: 700; margin-left: 2px; }
@@ -362,7 +363,7 @@ table.rt th { background: var(--label-bg); text-align: center; }
 <div id="settingView" class="view" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <!-- ?v= は版の番号。更新するたびに sw.js の VERSION・app.js の APP_VERSION と同じ番号にそろえる（ブラウザが古い app.js を使い続けないように） -->
-<script src="logic.js?v=90"></script>
-<script src="app.js?v=90"></script>
+<script src="logic.js?v=91"></script>
+<script src="app.js?v=91"></script>
 </body>
 </html>

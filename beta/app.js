@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v90（2026/12/18）';
+const APP_VERSION = 'v91（2026/12/18）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -412,12 +412,14 @@ function cellHtml(d, led, red, marks, today, simple, other) {
     ? (dn ? (work ? 'var(--dn-work)' : '#fff') : ((isOwnShift(d) && !off) || work ? Shift.PATTERN_COLORS[ownHann(d)] : '#fff'))
     : dn ? (labelColors(d, value, true) ? '#fff' : (valueColor(value, true) || '#fff')) :   // 日勤・夜勤も乗務しない日（有給・欠勤・公出消）は白（v88）
       (!otherView() ? ownBg(d, value) : (Shift.isShiftDay(d, p) ? Shift.PATTERN_COLORS[p] : '#fff'));
-  const dnCls = ['dn', closing ? 'cl' : '', hol ? 'hol' : '', d === today ? 'td' : '', w === 0 ? 'su' : '', w === 6 ? 'sa' : ''].join(' ');
+  const dnCls = ['dn', hol ? 'hol' : '', d === today ? 'td' : '', w === 0 ? 'su' : '', w === 6 ? 'sa' : ''].join(' ');
   const wx = Weather.data[d]; const wxIcon = wx ? Weather.icon(wx.code) : '';
   // 出変の日も、ほかの乗務する日と同じ塗りつぶし（v86 で中抜きの枠をやめた。「出変」のラベルで分かる）
-  let h = `<div class="cell day${red.has(d) && !simple ? ' red' : ''}" data-d="${d}" style="background:${bg}">` +
-    `<div class="r1"><span class="${dnCls}">${closing ? '&lt;18&gt;' : dDay(d)}</span><span class="sp"></span>` +
-    (wxIcon ? `<span class="wx${closing ? ' sm' : ''}">${wxIcon}</span>` : '') + '</div>';
+  // 締め日（18日）はマスの上に「締め日」の帯を付ける（v91。前は日付を &lt;18&gt; にしていたが目立たなかった）
+  let h = `<div class="cell day${red.has(d) && !simple ? ' red' : ''}${closing ? ' clday' : ''}" data-d="${d}" style="background:${bg}">` +
+    (closing ? '<div class="clb">締め日</div>' : '') +
+    `<div class="r1"><span class="${dnCls}">${dDay(d)}</span><span class="sp"></span>` +
+    (wxIcon ? `<span class="wx">${wxIcon}</span>` : '') + '</div>';
   if (simple) return h + '</div>';   // 金額・有給・欠勤などの文字は出さない
   const vbg = dn ? 'rgba(255,255,255,.13)' : (valueColor(value, false) || '#fff');
   const lc = other ? null : labelColors(d, value, dn);
@@ -1701,7 +1703,7 @@ function renderSetting() {
       <li><b>自分の班</b>　出番日・公出・有給の判定は、設定の「自分の班（勤務）」で行います。上の「▼」でほかの班を選ぶと、その班の予定を見られます（入力・集計は自分の班のまま）。異動や、隔日と日勤・夜勤の切り替えがあったら、設定で「この日から◯班（日勤・夜勤）」を追加します。有給残は隔日と日勤・夜勤を通して数えます。</li>
       <li><b>メモ</b>　入力画面の一番下に書き、「保存」で保存します。メモがある日は <b style="color:#7B1FA2">㋱</b> が付きます。</li>
       <li><b>色と印</b>　濃い紫＝営収あり、薄い赤＝有給、赤＝欠勤、赤枠＝残っている公出、㊒＝有給の付与日。</li>
-      <li><b>締め期間</b>　前月19日〜当月18日（&lt;18&gt; が締め日）。上の年月をタップすると、好きな月へ移動できます。</li>
+      <li><b>締め期間</b>　前月19日〜当月18日（「締め日」の帯が付いた日が締め日）。上の年月をタップすると、好きな月へ移動できます。</li>
       <li><b>有給取得のリスト</b>　集計欄の有給残の横にある「有給取得リスト」をタップ。付与期間ごとに、取った日・公出消・予定が古い順に並びます。日付を押すとその日へ移動します。</li>
       <li><b>営収取込</b>　集計欄の「📷 営収取込」で、会社の端末の「指導用データ」を撮影すると、その期間の営収をまとめて入れます（合言葉が必要）。</li>
       <li><b>公出と有給・欠勤</b>　公出が残っている期間に休んだ日は、届けがなくても公出の取り消しになり、欠勤にはなりません。欠勤・有給を入れると「公出消」と表示されます（有給残は減らず、欠勤にも数えません）。公出の数だけ、まず欠勤、次に日付の早い有給から公出消になります。あとで出番変更で公出の数が変わると、自動で付け直します。<br>※隔日勤務は 2026/4/19 からのルールです。</li>
