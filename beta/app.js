@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v74（2026/12/17）';
+const APP_VERSION = 'v75（2026/12/17）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -464,6 +464,7 @@ function summaryHtml(s, p) {
     if (s.blankShiftDays.length) r1.push(it(`⚠ 空欄の出番日：${s.blankShiftDays.map(d => `${dMonth(d)}/${dDay(d)}`).join('・')}（休んだ日なら休変・有給・欠勤を入れてください）`, 'c-alert'));
   }
   r1.push(ylink);
+  if (!s.dailyNight) r1.push(`<span><button class="paidlink chip" data-legend>❓ マスの見かた</button></span>`);
   const r2 = [];
   if (s.dailyNight) {
     r2.push(it(s.scheduledExtra > 0 ? `予定：${s.scheduledBase}回＋公出${s.scheduledExtra}回` : `予定出番：${s.scheduledWork}回`));
@@ -510,6 +511,28 @@ function monthInner(ym) {
     ? `<div class="nowbox"><div class="mtitle now">${ymJp(ym)}<span class="nowtag">今月</span></div>${grid}</div>`
     : `<div class="monbox"><div class="mtitle other">${ymJp(ym)}<button class="homebtn" data-home aria-label="今月へ戻る">${HOME_SVG}</button></div>${grid}</div>`) +
     (simple ? '' : other ? otherSummaryHtml(ym, p) : summaryHtml(led.summary(ym), p));
+}
+/** 「❓ マスの見かた」：隔日のマスの色・線・枠の意味を、見本のマスと一緒に出す */
+function showLegend() {
+  const col = Shift.PATTERN_COLORS[ownHann(todayIso())] || Shift.PATTERN_COLORS['1'];
+  const line = dir => `linear-gradient(to ${dir}, transparent calc(50% - 2.5px), ${col} calc(50% - 2.5px), ${col} calc(50% + 2.5px), transparent calc(50% + 2.5px))`;
+  const box = (style, inner) => `<div style="position:relative;flex:none;width:46px;height:38px;border:.5px solid #bbb;border-radius:3px;${style}">${inner || ''}</div>`;
+  const rows = [
+    [box(`background:${col}`), '<b>出番に数える日</b>（乗務・有給・欠勤）'],
+    [box('background:#fff'), '<b>出番でない日</b>'],
+    [box(`background:${line('bottom right')}, ${line('bottom left')}, #fff`), '<b>休変</b>：出番日だったが、出番を別の日に移した日'],
+    [box(`background:${line('bottom right')}, #fff`), '<b>公出消</b>：公出がある期間に休んだ日（有給残も欠勤も減らない）'],
+    [box(`background:#fff;box-shadow:inset 0 0 0 7px ${col}`), '<b>出変</b>：出番を移して乗務する（した）日。休変と2つで1組'],
+    [box('background:#fff;box-shadow:inset 0 0 0 2.5px red'), '<b>赤枠</b>：公出の日（期間の後ろの出番から数える）'],
+    [box('background:#fff', '<span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--orange);font-weight:700">㊒</span>'), '有給が付与される日'],
+    [box('background:#fff', '<span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:700">㋱</span>'), 'メモがある日']
+  ];
+  openDialog({
+    title: 'マスの見かた（隔日）',
+    body: rows.map(([b, t]) => `<div style="display:flex;align-items:center;gap:10px;margin:6px 0;font-size:14px">${b}<div>${t}</div></div>`).join('') +
+      '<div style="font-size:13px;color:#666;margin-top:6px">※ 出番を移した時は、移す前の出番日に「休変」、乗務する日に「出変」を入れます。片方を入れると、もう片方をどこに入れるか聞きます。</div>',
+    buttons: [{ label: '閉じる', cls: '' }]
+  });
 }
 /** ほかの班の予定を見ている時の集計欄：その班の予定の日数だけ */
 function otherSummaryHtml(ym, p) {
@@ -849,6 +872,7 @@ monthsEl.addEventListener('click', e => {
     toast(r.ok ? `${dMonth(d)}/${dDay(d)}を休変にしました` + (r.msg ? '\n' + r.msg : '') : r.msg);
     return;
   }
+  if (e.target.closest('[data-legend]')) { showLegend(); return; }
   const yt = e.target.closest('[data-yt]');
   if (yt) { showYearTable(+yt.dataset.yt); return; }
   const kl = e.target.closest('[data-kl]');
@@ -1463,21 +1487,57 @@ function bindHannCard(v) {
     setHannHistory(rest); renderSetting();
   });
 }
-/** 自分の班をまだ決めていない時（v58で追加）は、最初に一度だけ聞く */
-function askOwnHann() {
-  if (data.settings.hannHistory) return;
-  if (pattern() === DAILY_NIGHT && !Object.keys(data.sales).length) return;   // 日勤・夜勤だけ使っている人には聞かない
-  const cur = ownHist()[0].hann;
-  openDialog({
-    title: '自分の班を選んでください',
-    body: `<div style="font-size:14px">出番日・公出・有給の判定は「自分の班」で行います。上の「▼」でほかの班を選んでも、予定を見るだけになります。<br>異動した時は、設定画面の「自分の班」で追加できます。</div>
-      <div class="wbtns" style="margin-top:10px">${HANNS.map(k => `<button data-oh="${k}" style="background:${Shift.PATTERN_COLORS[k]}${k === cur ? ';font-weight:700' : ''}">${Shift.PATTERN_LABELS[k]}</button>`).join('')}</div>`,
+/**
+ * 自分の班をまだ決めていない時（v58で追加）は、最初に一度だけ聞く。
+ * ①今の班 → ②ずっとその班か（全期間）、途中で変わったか（変わった日と、その前の班）。決まったら then を呼ぶ
+ */
+function askOwnHann(then) {
+  const done = () => { if (then) setTimeout(then, 0); };
+  if (data.settings.hannHistory) return done();
+  if (pattern() === DAILY_NIGHT && !Object.keys(data.sales).length) return done();   // 日勤・夜勤だけ使っている人には聞かない
+  const cur = ownHist()[0].hann, L = k => Shift.PATTERN_LABELS[k];
+  const btns = (attr, sel, skip) => HANNS.filter(k => k !== skip).map(k => `<button data-${attr}="${k}" style="background:${Shift.PATTERN_COLORS[k]}${k === sel ? ';font-weight:700' : ''}">${L(k)}</button>`).join('');
+  const step1 = () => openDialog({
+    title: '今の自分の班を選んでください',
+    body: `<div style="font-size:14px">出番日・公出・有給の判定は「自分の班」で行います。上の「▼」でほかの班を選んでも、予定を見るだけになります。</div>
+      <div class="wbtns" style="margin-top:10px">${btns('oh', cur)}</div>`,
     dismissable: false, buttons: [],
-    onMount: (ov, close) => ov.querySelectorAll('[data-oh]').forEach(b => b.onclick = () => {
-      close(); setHannHistory([{ from: Shift.START, hann: b.dataset.oh }]); toast(`自分の班を${Shift.PATTERN_LABELS[b.dataset.oh]}にしました`);
-    })
+    onMount: (ov, close) => ov.querySelectorAll('[data-oh]').forEach(b => b.onclick = () => { close(); setTimeout(() => step2(b.dataset.oh), 0); })
   });
+  const finish = (list, msg) => { setHannHistory(list); toast(msg); done(); };
+  const step2 = now => openDialog({
+    title: `ずっと${L(now)}でしたか？`,
+    body: `<div style="font-size:14px">途中で班が変わった（異動した、隔日と日勤・夜勤を切り替えた）時は、変わった日と、その前の班を選びます。</div>`,
+    dismissable: false,
+    buttons: [{ label: '← 班を選び直す', onClick: () => { setTimeout(step1, 0); } },
+      { label: '途中で変わった', onClick: () => { setTimeout(() => step3(now), 0); } },
+      { label: `はい（全期間${L(now)}）`, cls: '', onClick: () => finish([{ from: Shift.START, hann: now }], `自分の班を${L(now)}（全期間）にしました`) }]
+  });
+  const step3 = now => {
+    let prev = null;
+    openDialog({
+      title: `${L(now)}になった日と、その前の班`,
+      body: `<div class="hrow" style="flex-wrap:wrap"><label style="font-size:14px">${L(now)}になった日</label><input type="date" id="ohFrom2" class="inp" style="max-width:170px" aria-label="${L(now)}になった日"></div>
+        <div style="font-size:14px;margin-top:6px">その前の班</div><div class="wbtns" style="margin-top:4px">${btns('op', null, now)}</div>
+        <div class="errtxt" id="ohErr"></div>
+        <div style="font-size:13px;color:#666;margin-top:6px">※ 2回以上変わった人は、あとで設定画面の「🚕 自分の班（勤務）」で追加してください。</div>`,
+      dismissable: false,
+      onMount: ov => ov.querySelectorAll('[data-op]').forEach(b => b.onclick = () => {
+        prev = b.dataset.op; ov.querySelectorAll('[data-op]').forEach(x => { x.style.fontWeight = x === b ? '700' : ''; x.style.outline = x === b ? '3px solid #1F6FC5' : ''; });
+      }),
+      buttons: [{ label: '← 戻る', onClick: () => { setTimeout(() => step2(now), 0); } },
+        { label: '決定', cls: '', onClick: () => {
+          const ov = document.getElementById('ohFrom2').closest('.ov'), err = ov.querySelector('#ohErr');
+          const from = parseDate(ov.querySelector('#ohFrom2').value);
+          if (!from || from <= Shift.START) { err.textContent = `${L(now)}になった日を選んでください`; return false; }
+          if (!prev) { err.textContent = 'その前の班を選んでください'; return false; }
+          finish([{ from: Shift.START, hann: prev }, { from, hann: now }], `${jpDate(from)}から${L(now)}（その前は${L(prev)}）にしました`);
+        } }]
+    });
+  };
+  step1();
 }
+
 function renderSetting() {
   const v = $('#settingView'); if (v.hidden) return;
   const hire = data.hireDate;
@@ -1588,6 +1648,28 @@ function renderSetting() {
 const LS_BK = 'backup_meta';          // { date: 'YYYY-MM-DD', count: 件数 }
 const LS_BK_SNOOZE = 'backup_snooze'; // 「あとで」を押した日
 const LS_WELCOME = 'welcome_shown';
+// 「変わったところ」の案内を見た印（本物と試験版で別々）。案内の中身を変えたら NEWS_ID も変える
+const NEWS_ID = 'v75-hann', LS_NEWS = BETA ? 'news_seen_beta' : 'news_seen';
+/** 更新した時に一度だけ「変わったところ」を出す。初めて使う人（データなし）には出さない */
+function showNews() {
+  if (lsGet(LS_NEWS) === NEWS_ID) return false;
+  lsSet(LS_NEWS, NEWS_ID);
+  if (!inputCount(data)) return false;
+  const li = t => `<li style="margin:6px 0">${t}</li>`;
+  openDialog({
+    title: '📢 変わったところ',
+    body: `<ul style="padding-left:1.2em;margin:0;font-size:14px">` +
+      li('<b>🚕 自分の班</b>：出番日・公出・有給は「自分の班」で判定します。上の「▼」でほかの班を選ぶと、予定を見るだけになります。異動した時は設定画面の「自分の班」で追加します。') +
+      li('<b>🔁 出番変更</b>：移す前の出番日に「休変」、乗務する日に「出変」を入れます（2つで1組）。休変は×、出変は中抜きの枠で表示します。') +
+      li('<b>⚠ 休変の入れ忘れ</b>：過去の期間に入れ忘れらしい日があると、集計欄に出ます。「休変にする」で直せます。') +
+      li('<b>🔢 出番数</b>：営収が入った日だけ数えます（「出」「出変」の予定は数えません）。期間の途中の見込みは、給料計算の画面で数字を直して見てください。') +
+      li('<b>🔶 欠勤</b>：公出がある期間に休んだ日は、欠勤ではなく公出消になります。') +
+      li('<b>🌴 有給残</b>：隔日と日勤・夜勤を通して数えます。') +
+      `</ul><div style="font-size:13px;color:#666;margin-top:6px">マスの色や線の意味は、集計欄の「❓ マスの見かた」でいつでも見られます。</div>`,
+    buttons: [{ label: 'マスの見かた', onClick: () => { setTimeout(showLegend, 0); } }, { label: 'OK', cls: '' }]
+  });
+  return true;
+}
 /** 自分で入力した件数（日勤・夜勤で自動的に入る「出」「休」は数えない） */
 function inputCount(d) {
   let n = 0;
@@ -2109,8 +2191,8 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
   setTitle(curYm);
   requestAnimationFrame(() => { scrollToMonth(curYm); setTitle(curYm); });
   Weather.refresh(false);
-  askOwnHann();
-  setTimeout(() => { if (!document.querySelector('.ov')) backupCheck(); }, 800);
+  // 自分の班を聞く（まだ決めていない時）→ 変わったところ（一度だけ）→ バックアップの案内
+  askOwnHann(() => { if (!showNews()) setTimeout(() => { if (!document.querySelector('.ov')) backupCheck(); }, 800); });
   // 日付が変わったら「今日」の印を付け直す
   let lastDay = todayIso();
   document.addEventListener('visibilitychange', () => {
