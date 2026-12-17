@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v87（2026/12/18）';
+const APP_VERSION = 'v88（2026/12/18）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -382,15 +382,16 @@ function ownBg(d, value) {
   return n === '出変' || n === '出' || Values.isRevenue(value || '') ? col : '#fff';
 }
 /**
- * 隔日（自分の班の表示）のラベルの色（v86・v87）。有給＝濃い緑、欠勤＝赤、公出消＝オレンジ、休変＝灰色、出変＝その日の自分の班の色。
+ * 隔日（自分の班の表示）と日勤・夜勤のラベルの色（v86〜v88。日勤・夜勤は有給・欠勤・公出消だけ）。有給＝濃い緑、欠勤＝赤、公出消＝オレンジ、休変＝灰色、出変＝その日の自分の班の色。
  * 有給は4班などの薄い緑の班の色（出変）と見分けるため濃い緑
  * ほかは null（今までの色）
  */
-function labelColors(d, value) {
+function labelColors(d, value, dn) {
   const n = Values.norm(value || '');
   if (n === '有給' || n === '有休') return ['#2E7D32', '#fff'];
   if (n === '欠勤') return ['#E53935', '#fff'];
   if (n === '公出消') return ['#FFD9A8', '#9A4A00'];
+  if (dn) return null;   // 日勤・夜勤は有給・欠勤・公出消だけ（v88）
   if (n === '出変') return [Shift.PATTERN_COLORS[ownHann(d)], '#222'];
   if (Values.isOff(value || '') && isOwnShift(d)) return ['#D9D9D9', '#333'];   // 休変
   return null;
@@ -407,7 +408,8 @@ function cellHtml(d, led, red, marks, today, simple, other) {
   const off = n === '休' || n === '休み' || n === '欠勤' || Values.isPaid(value) || n === '公出消';
   const bg = simple
     ? (dn ? (work ? 'var(--dn-work)' : '#fff') : ((isOwnShift(d) && !off) || work ? Shift.PATTERN_COLORS[ownHann(d)] : '#fff'))
-    : dn ? (valueColor(value, true) || '#fff') : (!otherView() ? ownBg(d, value) : (Shift.isShiftDay(d, p) ? Shift.PATTERN_COLORS[p] : '#fff'));
+    : dn ? (labelColors(d, value, true) ? '#fff' : (valueColor(value, true) || '#fff')) :   // 日勤・夜勤も乗務しない日（有給・欠勤・公出消）は白（v88）
+      (!otherView() ? ownBg(d, value) : (Shift.isShiftDay(d, p) ? Shift.PATTERN_COLORS[p] : '#fff'));
   const dnCls = ['dn', closing ? 'cl' : '', hol ? 'hol' : '', d === today ? 'td' : '', w === 0 ? 'su' : '', w === 6 ? 'sa' : ''].join(' ');
   const wx = Weather.data[d]; const wxIcon = wx ? Weather.icon(wx.code) : '';
   // 出変の日も、ほかの乗務する日と同じ塗りつぶし（v86 で中抜きの枠をやめた。「出変」のラベルで分かる）
@@ -416,7 +418,7 @@ function cellHtml(d, led, red, marks, today, simple, other) {
     (wxIcon ? `<span class="wx${closing ? ' sm' : ''}">${wxIcon}</span>` : '') + '</div>';
   if (simple) return h + '</div>';   // 金額・有給・欠勤などの文字は出さない
   const vbg = dn ? 'rgba(255,255,255,.13)' : (valueColor(value, false) || '#fff');
-  const lc = dn || other ? null : labelColors(d, value);
+  const lc = other ? null : labelColors(d, value, dn);
   const vst = lc ? `background:${lc[0]};color:${lc[1]};font-weight:700` : `background:${vbg}`;
   const memo = other ? '' : (data.memos || {})[d];
   if (other) marks = new Map();
@@ -481,7 +483,7 @@ function summaryHtml(s, p) {
     const kc = Math.min(s.consumedPaid || 0, s.shiftExtra);
     r1.push(it(`合計：${s.shiftTotal}出番＝${s.shiftBase}出番＋公出${s.shiftExtra}${kc ? `（うち${kc}取消し）` : ''}`));
     // 締め日をまたいで出番を移した時など、班の決まった出番日の数と違う時は、その差を添える
-    if (s.shiftChange) r1.push(it(`出番変更${s.shiftChange > 0 ? '＋' : '−'}${Math.abs(s.shiftChange)}`, 'c-orange b'));
+    if (s.shiftChange) r1.push(it(`出番変更${s.shiftChange > 0 ? '＋' : '−'}${Math.abs(s.shiftChange)}`, 'b'));
     // 締め日を過ぎた期間に、何も入っていない出番日が残っていたら知らせる（休変などの入れ忘れ）
     // 出番を移したのに、移す前の出番日に休変がない日（過去の期間も）。ボタンで休変にできる
     if (s.missedOff.length) r1.push(`<span class="c-alert" style="white-space:normal">⚠ 休変の入れ忘れ？ ${s.missedOff.map(x => `${dMonth(x.date)}/${dDay(x.date)}（${dMonth(x.moved)}/${dDay(x.moved)}に乗務）<button class="paidlink chip" data-off="${x.date}">休変にする</button>`).join(' ')}</span>`);
@@ -494,22 +496,22 @@ function summaryHtml(s, p) {
     // 日勤・夜勤も単位を「出番」にそろえる（v85）
     r2.push(it(s.scheduledExtra > 0 ? `予定：${s.scheduledBase}出番＋公出${s.scheduledExtra}` : `予定：${s.scheduledWork}出番`));
     r2.push(it(`乗務：${s.actualWork}出番` + (s.actualExtra > 0 ? `（公出${s.actualExtra}）` : '')));
-    r2.push(it(`欠勤：${s.absent}出番`, 'c-red'));
-    r2.push(it(`有給：${s.paid}出番`));
+    r2.push(it(`欠勤：${s.absent}出番`, 'c-red b'));
+    r2.push(it(`有給：${s.paid}出番`, 'c-paid b'));
     if (s.consumedPaid > 0) r2.push(it(`公出取消し：${s.consumedPaid}出番`, 'c-orange b'));
   } else {
     // 隔日は単位を「出番」にそろえる（v84）
     r2.push(it(`乗務：${s.baseShifts}出番`)); r2.push(it(`乗務した公出：${s.extraCount}出番`));
-    r2.push(it(`欠勤：${s.absent}出番`, 'c-red b')); r2.push(it(`有給：${s.paid}出番`));
+    r2.push(it(`欠勤：${s.absent}出番`, 'c-red b')); r2.push(it(`有給：${s.paid}出番`, 'c-paid b'));
     if (Shift.isNewRulePeriod(s.ym) && s.consumedPaid > 0) r2.push(it(`公出取消し：${s.consumedPaid}出番`, 'c-orange b'));
   }
   if (s.remainingToClear <= 0) { const over = -s.remainingToClear; r2.push(it('責任出番：クリア' + (s.dailyNight && over > 0 ? `（+${over}）` : ''), 'c-green b')); }
-  else r2.push(it(`クリアまで：${s.remainingToClear}出番`, 'c-amber b'));
+  else r2.push(it(`クリアまで：${s.remainingToClear}出番`, 'c-blue b'));   // 目標の数なので良い・悪いの色にしない（v88）
   // 有給残はタップすると有給取得のリストを出す
   // リンクは「有給取得リスト」の部分だけ
   const plink = `<button class="paidlink chip" data-paid="${s.ym}">🌴 有給取得リスト</button>`;
   if (!s.hasHireDate) r2.push(`<span class="c-gray">有給残：--${plink}</span>`);
-  else r2.push(`<span><b class="c-orange">有給残：${s.paidRemaining ? s.paidRemaining.shifts : 0}出番</b>${plink}</span>`);
+  else r2.push(`<span><b class="c-paid">有給残：${s.paidRemaining ? s.paidRemaining.shifts : 0}出番</b>${plink}</span>`);
   if (s.dailyNight && s.shortage > 0) r2.push(it(`⚠ 予定が${s.shortage}出番不足`, 'c-alert b'));
   const r3 = [];
   if (!s.dailyNight || s.extraCount > 0) { r3.push(it(`出番：${yen(s.baseRevenue)}円`)); r3.push(it(`公出：${yen(s.extraRevenue)}円`)); }
