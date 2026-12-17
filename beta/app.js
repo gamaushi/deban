@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v71（2026/12/17）';
+const APP_VERSION = 'v72（2026/12/17）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -375,6 +375,14 @@ function ownBg(d, value) {
   return n === '出変' || n === '出' || Values.isRevenue(value || '') ? col : '#fff';
 }
 const union = (a, b) => new Set([...a, ...b]);
+/** 班の色（薄いパステル）を濃くした色：色合いはそのままで、はっきり見える濃さにする（出変の枠の線） */
+function deepColor(hex) {
+  const n = parseInt(hex.slice(1), 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), dd = mx - mn;
+  let h = 0;
+  if (dd) h = mx === r ? ((g - b) / dd) % 6 : mx === g ? (b - r) / dd + 2 : (r - g) / dd + 4;
+  return `hsl(${Math.round(h * 60 + 360) % 360}, 75%, 42%)`;
+}
 
 function cellHtml(d, led, red, marks, today, simple, other) {
   const p = led.pattern, dn = p === DAILY_NIGHT;
@@ -389,7 +397,9 @@ function cellHtml(d, led, red, marks, today, simple, other) {
     : dn ? (valueColor(value, true) || '#fff') : (!otherView() ? ownBg(d, value) : (Shift.isShiftDay(d, p) ? Shift.PATTERN_COLORS[p] : '#fff'));
   const dnCls = ['dn', closing ? 'cl' : '', hol ? 'hol' : '', d === today ? 'td' : '', w === 0 ? 'su' : '', w === 6 ? 'sa' : ''].join(' ');
   const wx = Weather.data[d]; const wxIcon = wx ? Weather.icon(wx.code) : '';
-  let h = `<div class="cell day${red.has(d) && !simple ? ' red' : ''}" data-d="${d}" style="background:${bg}">` +
+  // 出変の日（自分の班の表示で、出番でない日に出変・出・営収）は、内側を班の色を濃くした線で囲む
+  const moved = !dn && !simple && !otherView() && !isOwnShift(d) && work;
+  let h = `<div class="cell day${red.has(d) && !simple ? ' red' : ''}${moved ? ' mv' : ''}" data-d="${d}" style="background:${bg}${moved ? `;--mv:${deepColor(Shift.PATTERN_COLORS[ownHann(d)])}` : ''}">` +
     `<div class="r1"><span class="${dnCls}">${closing ? '&lt;18&gt;' : dDay(d)}</span><span class="sp"></span>` +
     (wxIcon ? `<span class="wx${closing ? ' sm' : ''}">${wxIcon}</span>` : '') + '</div>';
   if (simple) return h + '</div>';   // 金額・有給・欠勤などの文字は出さない
@@ -1532,7 +1542,7 @@ function renderSetting() {
       <div style="font-size:14px">Safariの共有ボタン（□↑）→「ホーム画面に追加」で、アプリのように全画面で使えます。ホーム画面から開くと、しばらく使わなくてもデータが消されにくくなります。</div></div>`}
     <div class="card" style="background:#F8F8FF"><h2>📖 使い方</h2><ul class="help">
       <li><b>入力</b>　日付をタップ → 営収の金額を入れて「保存」。出・休・有給・欠勤・出変は、ボタンを押すだけで記録されます。</li>
-      <li><b>マスの色（自分の班）</b>　班の色＝出番に数える日（乗務・出変・有給・欠勤）、線＝もともと出番日だったがなくなった日（休変は×、公出消は／）、白＝出番でない日。</li>
+      <li><b>マスの色（自分の班）</b>　班の色＝出番に数える日（乗務・出変・有給・欠勤）、線＝もともと出番日だったがなくなった日（休変は×、公出消は／）、太い枠＝出番を移して乗務する（した）日（出変）、白＝出番でない日。</li>
       <li><b>出番変更（隔日）</b>　乗務する先の日（出番でない日）に「出変」、移す前の出番日に「休変」を入れます（2つで1組）。締め日をまたいで移すと、その期間の合計日数と公出の数が変わります。出・有給・欠勤・休変は出番日だけ、出変は出番でない日だけに入れられます。「出」は、乗務する（した）出番日で営収がまだの日に使います。</li>
       <li><b>自分の班</b>　出番日・公出・有給の判定は、設定の「自分の班（勤務）」で行います。上の「▼」でほかの班を選ぶと、その班の予定を見られます（入力・集計は自分の班のまま）。異動や、隔日と日勤・夜勤の切り替えがあったら、設定で「この日から◯班（日勤・夜勤）」を追加します。有給残は隔日と日勤・夜勤を通して数えます。</li>
       <li><b>メモ</b>　入力画面の一番下に書き、「保存」で保存します。メモがある日は <b style="color:#7B1FA2">㋱</b> が付きます。</li>
