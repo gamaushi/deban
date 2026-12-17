@@ -258,7 +258,12 @@ class Ledger {
       if (d >= today || !this.isShift(d) || !(get(d) === '' || Values.isWork(get(d)))) continue;
       for (const x of [addDays(d, -1), addDays(d, 1)]) {
         if (this.isShift(x) || !worked(x)) continue;
-        if ([addDays(x, -1), addDays(x, 1)].some(y => this.isShift(y) && Values.isOff(get(y)))) continue;
+        // x の相方の休変：x のとなりの出番日 y の休変。ただし y の反対どなりにも乗務の記録があれば、そちらの相方とみなす
+        if ([addDays(x, -1), addDays(x, 1)].some(y => {
+          if (!this.isShift(y) || !Values.isOff(get(y))) return false;
+          const z = y < x ? addDays(y, -1) : addDays(y, 1);
+          return this.isShift(z) || !worked(z);
+        })) continue;
         out.push({ date: d, moved: x }); break;
       }
     }
