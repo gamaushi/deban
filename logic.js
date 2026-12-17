@@ -356,7 +356,8 @@ class Ledger {
     const extraCount = Math.max(0, records.length - base);
     let baseRev = 0, extraRev = 0, baseCount = 0;
     records.forEach((r, i) => { if (i < extraCount) extraRev += Values.revenue(r[1]); else { baseRev += Values.revenue(r[1]); baseCount++; } });
-    const baseShifts = Math.max(0, records.length + scheduled - extraCount);
+    // 出番数は営収が入った日（実際に乗務した日）だけ数える（v74）。出・出変の予定は数えない。期間の途中の見込みは給料計算の画面で数字を直して見る
+    const baseShifts = Math.max(0, records.length - extraCount);
     return {
       ym, dailyNight: false, periodStart: Shift.periodStart(ym), periodEnd: Shift.periodEnd(ym), base,
       shiftTotal: total, shiftBase: Math.min(total, base), shiftExtra: Math.max(0, total - base), shiftChange: total - planned, blankShiftDays, missedOff,
