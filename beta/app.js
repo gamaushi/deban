@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v81（2026/12/17）';
+const APP_VERSION = 'v82（2026/12/17）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -1486,14 +1486,21 @@ function addOwnHann(from, hann) {
 /** 「最初から」を選んだ時の確認の文 */
 function startFixMsg(hann) {
   const later = (data.settings.hannHistory || ownHist()).filter(e => e.from > Shift.START);
-  return `最初の班を${Shift.PATTERN_LABELS[hann]}に直します。` + (later.length ? '異動した日からの班はそのままです。' : '');
+  return `最初の班を${Shift.PATTERN_LABELS[hann]}に直します。` + (later.length ? '異動した日からの班はそのままです。' : 'これまでの全部の期間が、この班で計算し直されます。');
 }
-/** 「いつから」の選び方：日付を指定／最初から（最初の班を直す）。p は id の頭に付ける文字 */
-function whenHtml(p, init) {
+/** 異動の履歴があるか（最初の班のほかに、日付を指定した班があるか） */
+const hasHannTransfer = () => (data.settings.hannHistory || ownHist()).some(e => e.from > Shift.START);
+/**
+ * 「いつから」の選び方：日付を指定／最初から（最初の班を直す）。p は id の頭に付ける文字。
+ * autoStart のとき、初期値は異動の履歴がなければ「最初から」（班の選び間違いを直すことが多いため）、あれば「日付を指定」（v82）。
+ * 設定画面の「＋ 追加」は異動を足す所なので、いつも「日付を指定」
+ */
+function whenHtml(p, init, autoStart) {
+  const start = !!autoStart && !hasHannTransfer();
   return `<div style="font-size:14px;margin-top:6px">いつから</div>
-    <label class="radio" style="display:flex;align-items:center;gap:6px;margin:4px 0"><input type="radio" name="${p}When" value="date" checked>日付を指定（異動した日から）</label>
-    <div style="margin-left:26px"><input type="date" id="${p}From" class="inp" style="max-width:170px" value="${init || ''}" aria-label="異動した日"></div>
-    <label class="radio" style="display:flex;align-items:center;gap:6px;margin:4px 0"><input type="radio" name="${p}When" value="start">最初から（最初の班を直す）</label>`;
+    <label class="radio" style="display:flex;align-items:center;gap:6px;margin:4px 0"><input type="radio" name="${p}When" value="date"${start ? '' : ' checked'}>日付を指定（異動した日から）</label>
+    <div style="margin-left:26px"><input type="date" id="${p}From" class="inp" style="max-width:170px" value="${init || ''}" aria-label="異動した日"${start ? ' disabled' : ''}></div>
+    <label class="radio" style="display:flex;align-items:center;gap:6px;margin:4px 0"><input type="radio" name="${p}When" value="start"${start ? ' checked' : ''}>最初から（最初の班を直す）</label>`;
 }
 function bindWhen(root, p) {
   const f = root.querySelector('#' + p + 'From');
@@ -1512,14 +1519,14 @@ function changeOwnHannDialog() {
     title: '自分の班を変える', onMount: ov => { dlg = ov; bindWhen(ov, 'oh'); },
     body: `<div style="font-size:14px">今の自分：<b>${esc(ownLabel())}</b></div>
       <div class="hrow" style="flex-wrap:wrap;margin-top:8px"><label style="font-size:14px">班</label><select id="ohSel" class="inp" style="max-width:150px" aria-label="班">${HANNS.map(k => `<option value="${k}"${k === cur ? ' selected' : ''}>${Shift.PATTERN_LABELS[k]}</option>`).join('')}</select></div>
-      ${whenHtml('oh', todayIso())}
+      ${whenHtml('oh', todayIso(), true)}
       <div class="errtxt" id="ohErr"></div>
       <div style="font-size:13px;color:#666;margin-top:6px">※ 異動した時は「日付を指定」で異動した日を選びます。その日より前は前の班のままです。<br>※ 最初に選んだ班が間違っていた時は「最初から」を選びます。<br>※ 履歴の確認・削除は設定画面の「自分の班」でできます。</div>`,
     buttons: [{ label: 'キャンセル' }, { label: '変更する', cls: '', onClick: () => {
       const from = readWhen(dlg, 'oh'), hann = dlg.querySelector('#ohSel').value;
       if (!from) { dlg.querySelector('#ohErr').textContent = '異動した日を選んでください'; return false; }
       const msg = from === Shift.START ? startFixMsg(hann) : `${jpDate(from)}から${Shift.PATTERN_LABELS[hann]}にします。その日より前は前の班のままです。`;
-      setTimeout(() => confirmDialog('自分の班を変えますか？', msg + '出番日・公出・有給の判定がこの班で計算し直されます。', '変更する', () => addOwnHann(from, hann)), 0);
+      setTimeout(() => confirmDialog('自分の班を変えますか？', msg + (from === Shift.START && !hasHannTransfer() ? '' : '出番日・公出・有給の判定がこの班で計算し直されます。'), '変更する', () => addOwnHann(from, hann)), 0);
     } }]
   });
 }
