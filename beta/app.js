@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v70（2026/12/17）';
+const APP_VERSION = 'v71（2026/12/17）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -1348,10 +1348,24 @@ function afterShiftMove(d, prev) {
       } })).concat([{ label: '自分で入れる（離れた日など）' }])
     });
   };
+  const worked = x => isChg(get(x)) || Values.isWork(get(x)) || Values.isRevenue(get(x));
+  // 出番でない日 x の相方の休変（x のとなりの出番日の休変。d は除く）がもうあるか
+  // y の休変は、y の反対どなりにも乗務の記録（出番でない日）がある時はそちらの相方とみなす
+  const paired = x => [addDays(x, -1), addDays(x, 1)].some(y => {
+    if (y === d || !isOwnShift(y) || !Values.isOff(get(y))) return false;
+    const z = y < x ? addDays(y, -1) : addDays(y, 1);
+    return isOwnShift(z) || !worked(z);
+  });
   if (Values.isOff(v) && !Values.isOff(prev)) {
+    // となりの出番でない日に、もう乗務の記録（営収・出変）があって相方がいなければ、その日と組なので聞かない
+    if (near.some(x => !isOwnShift(x) && worked(x) && !paired(x))) return;
     return ask('出変', near.filter(x => !isOwnShift(x) && empty(x)), 'どこに移しましたか？', `${md(d)}を休変にしました。乗務する日に「出変」を入れます。`);
   }
-  if (isChg(v) && !isChg(prev)) {
+  // 出番でない日に営収を入れた時（空欄・出変からでなく）も、移す前の出番日を聞く。相方の休変がもうあれば聞かない
+  if (!isOwnShift(d) && Values.isRevenue(v) && !Values.isRevenue(prev) && !isChg(prev) && !paired(d)) {
+    return ask('休', near.filter(x => isOwnShift(x) && empty(x)), 'どの出番日から移しましたか？', `${md(d)}は出番でない日です。出番を移したのなら、移す前の出番日に「休変」を入れます。`);
+  }
+  if (isChg(v) && !isChg(prev) && !paired(d)) {
     return ask('休', near.filter(x => isOwnShift(x) && empty(x)), 'どの出番日から移しましたか？', `${md(d)}を出変にしました。移す前の出番日に「休変」を入れます。`);
   }
   // 外した：となりに残った相方を消すか聞く
