@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v82（2026/12/17）';
+const APP_VERSION = 'v83（2026/12/17）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -2243,6 +2243,11 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
   Weather.loadCached();
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   if (/[?&]r=\d+/.test(location.search)) history.replaceState(null, '', location.pathname);   // 読み込み直し用の印を消す
+  // 開いた時は、前に「▼」でほかの班を見ていても、今日の自分の班（日勤・夜勤）の表示に戻す（v83）。自分の班をまだ決めていない時はそのまま
+  if (data.settings.hannHistory) {
+    const own = ownHann(todayIso());
+    if (own !== pattern()) update(Object.assign({}, data, { settings: Object.assign({}, data.settings, { pattern: own }, own === DAILY_NIGHT ? {} : { hann: own }) }), { noRender: true });
+  }
   fillDailyNightDefaults();
   renderHeader();
   buildRange(curYm);
