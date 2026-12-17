@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v89（2026/12/18）';
+const APP_VERSION = 'v90（2026/12/18）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -406,7 +406,7 @@ function cellHtml(d, led, red, marks, today, simple, other) {
   const n = Values.norm(value);
   const work = Values.isRevenue(value) || n === '出' || n === '出変';
   const off = n === '休' || n === '休み' || n === '欠勤' || Values.isPaid(value) || n === '公出消';
-  // 出番を移して乗務した日（出番でない日に営収・出）：ラベルが金額に変わっても分かるよう、日付の横に「変」を付ける（v89）
+  // 出番を移して乗務した日（出番でない日に営収・出）：ラベルが金額に変わっても分かるよう、班（2段目）の横に「変」を付ける（v89。v90 で日付の横から移した：天気が隠れるため）
   const movedMark = !dn && !simple && !other && !otherView() && !isOwnShift(d) && (Values.isRevenue(value) || n === '出');
   const bg = simple
     ? (dn ? (work ? 'var(--dn-work)' : '#fff') : ((isOwnShift(d) && !off) || work ? Shift.PATTERN_COLORS[ownHann(d)] : '#fff'))
@@ -416,7 +416,7 @@ function cellHtml(d, led, red, marks, today, simple, other) {
   const wx = Weather.data[d]; const wxIcon = wx ? Weather.icon(wx.code) : '';
   // 出変の日も、ほかの乗務する日と同じ塗りつぶし（v86 で中抜きの枠をやめた。「出変」のラベルで分かる）
   let h = `<div class="cell day${red.has(d) && !simple ? ' red' : ''}" data-d="${d}" style="background:${bg}">` +
-    `<div class="r1"><span class="${dnCls}">${closing ? '&lt;18&gt;' : dDay(d)}</span>${movedMark ? '<span class="hvm" title="出番を移して乗務した日（出変）">変</span>' : ''}<span class="sp"></span>` +
+    `<div class="r1"><span class="${dnCls}">${closing ? '&lt;18&gt;' : dDay(d)}</span><span class="sp"></span>` +
     (wxIcon ? `<span class="wx${closing ? ' sm' : ''}">${wxIcon}</span>` : '') + '</div>';
   if (simple) return h + '</div>';   // 金額・有給・欠勤などの文字は出さない
   const vbg = dn ? 'rgba(255,255,255,.13)' : (valueColor(value, false) || '#fff');
@@ -425,7 +425,7 @@ function cellHtml(d, led, red, marks, today, simple, other) {
   const memo = other ? '' : (data.memos || {})[d];
   if (other) marks = new Map();
   // ㊒（有給付与日）は乗務の班の後ろに付ける
-  h += `<div class="drv">${Shift.workingDrivers(d)}${marks.has(d) ? '<span class="gm">㊒</span>' : ''}</div><div class="duty">${Shift.dutyOfficer(d)}${memo ? '<span class="mm" title="メモあり">㋱</span>' : ''}</div>` +
+  h += `<div class="drv">${Shift.workingDrivers(d)}${movedMark ? '<span class="hvm" title="出番を移して乗務した日（出変）">変</span>' : ''}${marks.has(d) ? '<span class="gm">㊒</span>' : ''}</div><div class="duty">${Shift.dutyOfficer(d)}${memo ? '<span class="mm" title="メモあり">㋱</span>' : ''}</div>` +
     `<div class="val${Values.isRevenue(value) ? ' rev' : ''}" style="${vst}${other ? ';visibility:hidden' : ''}">${esc(dayLabel(d, value, p))}</div></div>`;
   return h;
 }
@@ -553,7 +553,7 @@ function showLegend() {
     [box('background:#fff'), '<b>乗務しない日</b>（出番でない日・休んだ日）。休んだ理由はラベルの色で分かります'],
     [lab('休変', ['#D9D9D9', '#333']), '<b>休変</b>：出番日だったが、出番を別の日に移した日'],
     [lab('出変', [col, '#222']), '<b>出変</b>：出番を移して乗務する（した）日。休変と2つで1組'],
-    [box(`background:${col}`, '<span style="position:absolute;left:4px;top:4px" class="hvm">変</span>'), '<b>変</b>：出変の日に営収を入れた日（出番を移して乗務した日）'],
+    [box(`background:${col}`, '<span style="position:absolute;right:4px;top:11px" class="hvm">変</span>'), '<b>変</b>：出変の日に営収を入れた日（出番を移して乗務した日）'],
     [lab('有給', ['#2E7D32', '#fff']), '<b>有給</b>：出番に数える（有給残が減る）'],
     [lab('欠勤', ['#E53935', '#fff']), '<b>欠勤</b>：出番に数えない（責任出番が足りなくなる）'],
     [lab('公出消', ['#FFD9A8', '#9A4A00']), '<b>公出消</b>：公出がある期間に休んだ日（有給残も欠勤も減らない）'],
