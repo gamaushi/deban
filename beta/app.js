@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v96（2026/12/18）';
+const APP_VERSION = 'v97（2026/12/18）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -1011,7 +1011,7 @@ function dayDialog(d) {
   // 出変出を入れられない日：隔日は出番日、日勤・夜勤は平日（どちらも、もともと出番の日）
   const noChange = dn ? !paidBlockedDay(d) : isOwnShift(d);
   // 今の入力は入力欄に入れておく（営収は数字、出・有給などはその文字）
-  const init = Values.isRevenue(current) ? String(Values.revenue(current)) : (!dn && Values.isOff(current || '')) ? '出変休' : shortValue(String(current || ''));   // 隔日の休は「出変休」と出す（v92）
+  const init = Values.isRevenue(current) ? String(Values.revenue(current)) : (!dn && Values.isOff(current || '') && isOwnShift(d)) ? '出変休' : shortValue(String(current || ''));   // 隔日の出番日の休は「出変休」と出す（v92。v97 から出番日だけ：マスの表示とそろえる）
   const words = dn ? ['出', '休', '有給', '欠勤', '出変出', 'クリア'] : ['出', '有給', '欠勤', '出変出', '休', 'クリア'];
   // 押せないボタン：有給・欠勤（隔日は出・出変休も）は noPaid の日、出変出は noChange の日
   const blocked = x => (noPaid && (x === '有給' || x === '欠勤' || (!dn && (x === '休' || x === '出')))) || (noChange && x === '出変出');
