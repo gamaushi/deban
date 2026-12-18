@@ -96,7 +96,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: var(--safe
 .cell.day { cursor: pointer; }
 .cell.day:active { filter: brightness(.93); }
 .cell.red::after { content: ""; position: absolute; inset: 0; border: 2.5px solid red; pointer-events: none; }
-/* 出変（出番を移して乗務する・した、出番でない日）：中は白、班の色の太い枠（中抜き）。文字は枠の上に出す */
+/* 出変出（出番を移して乗務する・した、出番でない日）：中は白、班の色の太い枠（中抜き）。文字は枠の上に出す */
 .cell.mv { padding: 5px; }
 .cell.mv > * { position: relative; z-index: 1; }
 .cell.mv::before { content: ""; position: absolute; inset: 0; border: 8px solid var(--mv); pointer-events: none; z-index: 0; }
@@ -363,7 +363,7 @@ table.rt th { background: var(--label-bg); text-align: center; }
 <div id="settingView" class="view" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <!-- ?v= は版の番号。更新するたびに sw.js の VERSION・app.js の APP_VERSION と同じ番号にそろえる（ブラウザが古い app.js を使い続けないように） -->
-<script src="logic.js?v=91"></script>
-<script src="app.js?v=91"></script>
+<script src="logic.js?v=92"></script>
+<script src="app.js?v=92"></script>
 </body>
 </html>

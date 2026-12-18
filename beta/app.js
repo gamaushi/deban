@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v91（2026/12/18）';
+const APP_VERSION = 'v92（2026/12/18）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -37,13 +37,13 @@ const storeFor = p => p === DAILY_NIGHT ? data.dailyNight : data.sales;
 const kKey = () => pattern() === DAILY_NIGHT ? 'kousokuDN' : 'kousoku';
 const kStore = () => data[kKey()] || {};
 /**
- * 乗務の記録がない日か（v81）：出番の日（隔日は自分の班の出番日、日勤・夜勤は平日）でもなく、営収・出・出変もない日。
- * そういう日の拘束時間は入れ間違いか出変の入れ忘れなので、合計・回数・チェックには数えず、リストで知らせる（勝手には消さない）
+ * 乗務の記録がない日か（v81）：出番の日（隔日は自分の班の出番日、日勤・夜勤は平日）でもなく、営収・出・出変出もない日。
+ * そういう日の拘束時間は入れ間違いか出変出の入れ忘れなので、合計・回数・チェックには数えず、リストで知らせる（勝手には消さない）
  */
 function kousokuNoRecord(d) {
   const dn = pattern() === DAILY_NIGHT, v = ledger().displayValue(d), n = Values.norm(v);
   const sched = dn ? (dow(d) !== 0 && dow(d) !== 6 && !Holidays.isHoliday(d)) : isOwnShift(d);
-  return !sched && !(Values.isRevenue(v) || n === '出' || n === '出変');
+  return !sched && !(Values.isRevenue(v) || n === '出' || n === '出変出');
 }
 /** 合計などに数える拘束時間（乗務の記録がない日を除く） */
 const kStoreCounted = () => { const ks = kStore(), out = {}; for (const d of Object.keys(ks)) if (!kousokuNoRecord(d)) out[d] = ks[d]; return out; };
@@ -292,11 +292,11 @@ function submit(date, raw) {
   if (wrong && value !== '') return { ok: false, msg: '⚠️ ' + wrong };
   if (Values.isAbsent(value) && p !== DAILY_NIGHT && !isOwnShift(date)) return { ok: false, msg: '⚠️ 欠勤は出番日にのみ入力できます。' };
   if (Values.isPaid(value) && p !== DAILY_NIGHT && !isOwnShift(date)) return { ok: false, msg: '⚠️ 有給は出番日にのみ入力できます。' };
-  // 出番変更：出変は出番でない日（乗務する先の日）だけ、隔日の休（休変）は出番日（移す前の日）だけ
-  if (value === '出変' && p !== DAILY_NIGHT && isOwnShift(date)) return { ok: false, msg: '⚠️ 出番日には出変を入力できません（出変は、出番でない日に乗務する時に入れます）。' };
-  if (Values.isWork(value) && p !== DAILY_NIGHT && !isOwnShift(date)) return { ok: false, msg: '⚠️ 出は出番日にのみ入力できます（出番でない日に乗務する時は「出変」を入れます）。' };
-  if (Values.isOff(value) && p !== DAILY_NIGHT && !isOwnShift(date)) return { ok: false, msg: '⚠️ 休変は出番日にのみ入力できます（出番を別の日に移した時に、移す前の日に入れます）。' };
-  if (value === '出変' && p === DAILY_NIGHT && !paidBlockedDay(date)) return { ok: false, msg: '⚠️ 日勤・夜勤は平日に出変を入力できません（もともと出番の日です）。' };
+  // 出番変更：出変出は出番でない日（乗務する先の日）だけ、隔日の休（出変休）は出番日（移す前の日）だけ
+  if (value === '出変出' && p !== DAILY_NIGHT && isOwnShift(date)) return { ok: false, msg: '⚠️ 出番日には出変出を入力できません（出変出は、出番でない日に乗務する時に入れます）。' };
+  if (Values.isWork(value) && p !== DAILY_NIGHT && !isOwnShift(date)) return { ok: false, msg: '⚠️ 出は出番日にのみ入力できます（出番でない日に乗務する時は「出変出」を入れます）。' };
+  if (Values.isOff(value) && p !== DAILY_NIGHT && !isOwnShift(date)) return { ok: false, msg: '⚠️ 出変休は出番日にのみ入力できます（出番を別の日に移した時に、移す前の日に入れます）。' };
+  if (value === '出変出' && p === DAILY_NIGHT && !paidBlockedDay(date)) return { ok: false, msg: '⚠️ 日勤・夜勤は平日に出変出を入力できません（もともと出番の日です）。' };
   if (Values.isPaid(value) && p === DAILY_NIGHT && paidBlockedDay(date)) return { ok: false, msg: '⚠️ 日勤・夜勤は土日祝に有給を取得できません。' };
   if (Values.isAbsent(value) && p === DAILY_NIGHT && paidBlockedDay(date)) return { ok: false, msg: '⚠️ 日勤・夜勤は土日祝に欠勤を入力できません（もともと休みの日です）。' };
   // 公出消の付け直しを知らせるため、入れる前の公出消の日を覚えておく（公出消は日付の早い有給から）
@@ -368,22 +368,23 @@ function valueColor(v, dn) {
   if (n === '欠勤') return `var(${c}absent)`;
   return null;
 }
-const shortValue = v => Values.isRevenue(v) ? yen(Values.revenue(v)) : v;
-/** 画面に出す文字：隔日の出番日の「休」は「休変」（出番変更で休みになった日）と出す。保存する値は「休」のまま */
-const dayLabel = (d, v, p) => p !== DAILY_NIGHT && Values.isOff(v) && isOwnShift(d) ? '休変' : shortValue(v);
-/** 自分の班の表示の時のマスの色：乗務する日（出番日で休変でない日、出番でない日の出変・出・営収）は、その日の自分の班の色 */
+// 古い書き方（出変・休変）も今の言い方で出す（v92）
+const shortValue = v => Values.isRevenue(v) ? yen(Values.revenue(v)) : (Values.norm(v) === '出変出' ? '出変出' : v);
+/** 画面に出す文字：隔日の出番日の「休」は「出変休」（出番変更で休みになった日）と出す。保存する値は「休」のまま */
+const dayLabel = (d, v, p) => p !== DAILY_NIGHT && Values.isOff(v) && isOwnShift(d) ? '出変休' : shortValue(v);
+/** 自分の班の表示の時のマスの色：乗務する日（出番日で出変休でない日、出番でない日の出変出・出・営収）は、その日の自分の班の色 */
 function ownBg(d, value) {
   const n = Values.norm(value || ''), col = Shift.PATTERN_COLORS[ownHann(d)];
   if (isOwnShift(d)) {
-    // 背景は「乗務するか」だけで決める（v86）：乗務しない日（休変・公出消・有給・欠勤）は白。休んだ理由はラベルの色で見せる
+    // 背景は「乗務するか」だけで決める（v86）：乗務しない日（出変休・公出消・有給・欠勤）は白。休んだ理由はラベルの色で見せる
     if (Values.isOff(value || '') || n === '公出消' || Values.isPaid(value || '') || n === '欠勤') return '#fff';
     return col;   // 乗務する出番日
   }
-  return n === '出変' || n === '出' || Values.isRevenue(value || '') ? col : '#fff';
+  return n === '出変出' || n === '出' || Values.isRevenue(value || '') ? col : '#fff';
 }
 /**
- * 隔日（自分の班の表示）と日勤・夜勤のラベルの色（v86〜v88。日勤・夜勤は有給・欠勤・公出消だけ）。有給＝濃い緑、欠勤＝赤、公出消＝オレンジ、休変＝灰色、出変＝その日の自分の班の色。
- * 有給は4班などの薄い緑の班の色（出変）と見分けるため濃い緑
+ * 隔日（自分の班の表示）と日勤・夜勤のラベルの色（v86〜v88。日勤・夜勤は有給・欠勤・公出消だけ）。有給＝濃い緑、欠勤＝赤、公出消＝オレンジ、出変休＝灰色、出変出＝その日の自分の班の色。
+ * 有給は4班などの薄い緑の班の色（出変出）と見分けるため濃い緑
  * ほかは null（今までの色）
  */
 function labelColors(d, value, dn) {
@@ -392,8 +393,8 @@ function labelColors(d, value, dn) {
   if (n === '欠勤') return ['#E53935', '#fff'];
   if (n === '公出消') return ['#FFD9A8', '#9A4A00'];
   if (dn) return null;   // 日勤・夜勤は有給・欠勤・公出消だけ（v88）
-  if (n === '出変') return [Shift.PATTERN_COLORS[ownHann(d)], '#222'];
-  if (Values.isOff(value || '') && isOwnShift(d)) return ['#D9D9D9', '#333'];   // 休変
+  if (n === '出変出') return [Shift.PATTERN_COLORS[ownHann(d)], '#222'];
+  if (Values.isOff(value || '') && isOwnShift(d)) return ['#D9D9D9', '#333'];   // 出変休
   return null;
 }
 const union = (a, b) => new Set([...a, ...b]);
@@ -404,7 +405,7 @@ function cellHtml(d, led, red, marks, today, simple, other) {
   const w = dow(d), hol = Holidays.isHoliday(d), closing = dDay(d) === 18 && !simple;
   // 簡易表示（人に送る用）は「出番か休みか」だけ：出番＝同じ色、休み（休・有給・欠勤・公出消）＝白
   const n = Values.norm(value);
-  const work = Values.isRevenue(value) || n === '出' || n === '出変';
+  const work = Values.isRevenue(value) || n === '出' || n === '出変出';
   const off = n === '休' || n === '休み' || n === '欠勤' || Values.isPaid(value) || n === '公出消';
   // 出番を移して乗務した日（出番でない日に営収・出）：ラベルが金額に変わっても分かるよう、班（2段目）の横に「変」を付ける（v89。v90 で日付の横から移した：天気が隠れるため）
   const movedMark = !dn && !simple && !other && !otherView() && !isOwnShift(d) && (Values.isRevenue(value) || n === '出');
@@ -414,7 +415,7 @@ function cellHtml(d, led, red, marks, today, simple, other) {
       (!otherView() ? ownBg(d, value) : (Shift.isShiftDay(d, p) ? Shift.PATTERN_COLORS[p] : '#fff'));
   const dnCls = ['dn', hol ? 'hol' : '', d === today ? 'td' : '', w === 0 ? 'su' : '', w === 6 ? 'sa' : ''].join(' ');
   const wx = Weather.data[d]; const wxIcon = wx ? Weather.icon(wx.code) : '';
-  // 出変の日も、ほかの乗務する日と同じ塗りつぶし（v86 で中抜きの枠をやめた。「出変」のラベルで分かる）
+  // 出変出の日も、ほかの乗務する日と同じ塗りつぶし（v86 で中抜きの枠をやめた。「出変出」のラベルで分かる）
   // 締め日（18日）はマスの上に「締め日」の帯を付ける（v91。前は日付を &lt;18&gt; にしていたが目立たなかった）
   let h = `<div class="cell day${red.has(d) && !simple ? ' red' : ''}${closing ? ' clday' : ''}" data-d="${d}" style="background:${bg}">` +
     (closing ? '<div class="clb">締め日</div>' : '') +
@@ -427,7 +428,7 @@ function cellHtml(d, led, red, marks, today, simple, other) {
   const memo = other ? '' : (data.memos || {})[d];
   if (other) marks = new Map();
   // ㊒（有給付与日）は乗務の班の後ろに付ける
-  h += `<div class="drv">${Shift.workingDrivers(d)}${movedMark ? '<span class="hvm" title="出番を移して乗務した日（出変）">変</span>' : ''}${marks.has(d) ? '<span class="gm">㊒</span>' : ''}</div><div class="duty">${Shift.dutyOfficer(d)}${memo ? '<span class="mm" title="メモあり">㋱</span>' : ''}</div>` +
+  h += `<div class="drv">${Shift.workingDrivers(d)}${movedMark ? '<span class="hvm" title="出番を移して乗務した日（出変出）">変</span>' : ''}${marks.has(d) ? '<span class="gm">㊒</span>' : ''}</div><div class="duty">${Shift.dutyOfficer(d)}${memo ? '<span class="mm" title="メモあり">㋱</span>' : ''}</div>` +
     `<div class="val${Values.isRevenue(value) ? ' rev' : ''}" style="${vst}${other ? ';visibility:hidden' : ''}">${esc(dayLabel(d, value, p))}</div></div>`;
   return h;
 }
@@ -453,7 +454,7 @@ function kousokuItems(s, p) {
       const v = led.displayValue(d), n = Values.norm(v);
       if (Values.isPaid(v) || Values.isAbsent(v) || n === '休' || n === '休み' || n === '公出消') continue;
       const work = dn ? (dow(d) !== 0 && dow(d) !== 6 && !Holidays.isHoliday(d)) : isOwnShift(d);
-      if (work || n === '出' || n === '出変' || Values.isRevenue(v)) rest++;
+      if (work || n === '出' || n === '出変出' || Values.isRevenue(v)) rest++;
     }
     if (rest > 0) {
       const est = k.total + k.avg * rest;
@@ -488,10 +489,10 @@ function summaryHtml(s, p) {
     r1.push(it(`合計：${s.shiftTotal}出番＝${s.shiftBase}出番＋公出${s.shiftExtra}${kc ? `（うち${kc}取消し）` : ''}`));
     // 締め日をまたいで出番を移した時など、班の決まった出番日の数と違う時は、その差を添える
     if (s.shiftChange) r1.push(it(`出番変更${s.shiftChange > 0 ? '＋' : '−'}${Math.abs(s.shiftChange)}`, 'b'));
-    // 締め日を過ぎた期間に、何も入っていない出番日が残っていたら知らせる（休変などの入れ忘れ）
-    // 出番を移したのに、移す前の出番日に休変がない日（過去の期間も）。ボタンで休変にできる
-    if (s.missedOff.length) r1.push(`<span class="c-alert" style="white-space:normal">⚠ 休変の入れ忘れ？ ${s.missedOff.map(x => `${dMonth(x.date)}/${dDay(x.date)}（${dMonth(x.moved)}/${dDay(x.moved)}に乗務）<button class="paidlink chip" data-off="${x.date}">休変にする</button>`).join(' ')}</span>`);
-    if (s.blankShiftDays.length) r1.push(it(`⚠ 空欄の出番日：${s.blankShiftDays.map(d => `${dMonth(d)}/${dDay(d)}`).join('・')}（休んだ日なら休変・有給・欠勤を入れてください）`, 'c-alert'));
+    // 締め日を過ぎた期間に、何も入っていない出番日が残っていたら知らせる（出変休などの入れ忘れ）
+    // 出番を移したのに、移す前の出番日に出変休がない日（過去の期間も）。ボタンで出変休にできる
+    if (s.missedOff.length) r1.push(`<span class="c-alert" style="white-space:normal">⚠ 出変休の入れ忘れ？ ${s.missedOff.map(x => `${dMonth(x.date)}/${dDay(x.date)}（${dMonth(x.moved)}/${dDay(x.moved)}に乗務）<button class="paidlink chip" data-off="${x.date}">出変休にする</button>`).join(' ')}</span>`);
+    if (s.blankShiftDays.length) r1.push(it(`⚠ 空欄の出番日：${s.blankShiftDays.map(d => `${dMonth(d)}/${dDay(d)}`).join('・')}（休んだ日なら出変休・有給・欠勤を入れてください）`, 'c-alert'));
   }
   r1.push(ylink);
   if (!s.dailyNight) r1.push(`<span><button class="paidlink chip" data-legend>❓ マスの見かた</button></span>`);
@@ -551,11 +552,11 @@ function showLegend() {
   // ラベルの見本：白いマスの下にラベル
   const lab = (text, c) => box('background:#fff', `<span style="position:absolute;left:3px;right:3px;bottom:3px;font-size:10px;line-height:15px;text-align:center;border:1px solid #999;border-radius:3px;background:${c[0]};color:${c[1]};font-weight:700">${text}</span>`);
   const rows = [
-    [box(`background:${col}`), '<b>乗務する日</b>（出番日・出変）'],
+    [box(`background:${col}`), '<b>乗務する日</b>（出番日・出変出）'],
     [box('background:#fff'), '<b>乗務しない日</b>（出番でない日・休んだ日）。休んだ理由はラベルの色で分かります'],
-    [lab('休変', ['#D9D9D9', '#333']), '<b>休変</b>：出番日だったが、出番を別の日に移した日'],
-    [lab('出変', [col, '#222']), '<b>出変</b>：出番を移して乗務する（した）日。休変と2つで1組'],
-    [box(`background:${col}`, '<span style="position:absolute;right:4px;top:11px" class="hvm">変</span>'), '<b>変</b>：出変の日に営収を入れた日（出番を移して乗務した日）'],
+    [lab('出変休', ['#D9D9D9', '#333']), '<b>出変休</b>：出番日だったが、出番を別の日に移した日'],
+    [lab('出変出', [col, '#222']), '<b>出変出</b>：出番を移して乗務する（した）日。出変休と2つで1組'],
+    [box(`background:${col}`, '<span style="position:absolute;right:4px;top:11px" class="hvm">変</span>'), '<b>変</b>：出変出の日に営収を入れた日（出番を移して乗務した日）'],
     [lab('有給', ['#2E7D32', '#fff']), '<b>有給</b>：出番に数える（有給残が減る）'],
     [lab('欠勤', ['#E53935', '#fff']), '<b>欠勤</b>：出番に数えない（責任出番が足りなくなる）'],
     [lab('公出消', ['#FFD9A8', '#9A4A00']), '<b>公出消</b>：公出がある期間に休んだ日（有給残も欠勤も減らない）'],
@@ -566,7 +567,7 @@ function showLegend() {
   openDialog({
     title: 'マスの見かた（隔日）',
     body: rows.map(([b, t]) => `<div style="display:flex;align-items:center;gap:10px;margin:6px 0;font-size:14px">${b}<div>${t}</div></div>`).join('') +
-      '<div style="font-size:13px;color:#666;margin-top:6px">※ 出番を移した時は、移す前の出番日に「休変」、乗務する日に「出変」を入れます。片方を入れると、もう片方をどこに入れるか聞きます。</div>',
+      '<div style="font-size:13px;color:#666;margin-top:6px">※ 出番を移した時は、移す前の出番日に「出変休」、乗務する日に「出変出」を入れます。片方を入れると、もう片方をどこに入れるか聞きます。</div>',
     buttons: [{ label: '閉じる', cls: '' }]
   });
 }
@@ -660,7 +661,7 @@ function showKousokuList(ym) {
     const v = led.displayValue(d), n = Values.norm(v);
     const off = Values.isPaid(v) || Values.isAbsent(v) || n === '休' || n === '休み' || n === '公出消';
     const sched = dn ? (dow(d) !== 0 && dow(d) !== 6 && !Holidays.isHoliday(d)) : isOwnShift(d);
-    const work = Values.isRevenue(v) || n === '出' || n === '出変';
+    const work = Values.isRevenue(v) || n === '出' || n === '出変出';
     if (!ks[d] && !work && !sched) continue;               // 出番でも拘束の記録もない日は出さない
     const what = Values.isRevenue(v) ? `${yen(Values.revenue(v))}円` : (v ? dayLabel(d, v, p) : (d > today ? '予定' : ''));
     rows.push({ d, what, input: !!ks[d] || !off, nr: !work && !sched });   // nr：乗務の記録がない日（拘束時間があっても数えない）
@@ -908,7 +909,7 @@ monthsEl.addEventListener('click', e => {
   const off = e.target.closest('[data-off]');
   if (off) {
     const d = off.dataset.off, r = submit(d, '休');
-    toast(r.ok ? `${dMonth(d)}/${dDay(d)}を休変にしました` + (r.msg ? '\n' + r.msg : '') : r.msg);
+    toast(r.ok ? `${dMonth(d)}/${dDay(d)}を出変休にしました` + (r.msg ? '\n' + r.msg : '') : r.msg);
     return;
   }
   if (e.target.closest('[data-legend]')) { showLegend(); return; }
@@ -1005,20 +1006,21 @@ function dayDialog(d) {
   if (red) info += `<div style="font-size:14px;color:red">赤枠：残っている公出の日</div>`;
   // 有給・欠勤を入れられない日：日勤・夜勤は土日祝、隔日は出番でない日
   const noPaid = dn ? paidBlockedDay(d) : !isOwnShift(d);
-  if (noPaid) info += `<div style="font-size:14px;color:red">${dn ? '土日祝は' : '出番の日ではないので、'}${dn ? '' : '出・'}有給・欠勤${dn ? '' : '・休変'}を入力できません</div>`;
-  // 出変を入れられない日：隔日は出番日、日勤・夜勤は平日（どちらも、もともと出番の日）
+  if (noPaid) info += `<div style="font-size:14px;color:red">${dn ? '土日祝は' : '出番の日ではないので、'}${dn ? '' : '出・'}有給・欠勤${dn ? '' : '・出変休'}を入力できません</div>`;
+  // 出変出を入れられない日：隔日は出番日、日勤・夜勤は平日（どちらも、もともと出番の日）
   const noChange = dn ? !paidBlockedDay(d) : isOwnShift(d);
   // 今の入力は入力欄に入れておく（営収は数字、出・有給などはその文字）
-  const init = Values.isRevenue(current) ? String(Values.revenue(current)) : String(current || '');
-  const words = dn ? ['出', '休', '有給', '欠勤', '出変', 'クリア'] : ['出', '有給', '欠勤', '出変', '休', 'クリア'];
-  // 押せないボタン：有給・欠勤（隔日は出・休変も）は noPaid の日、出変は noChange の日
-  const blocked = x => (noPaid && (x === '有給' || x === '欠勤' || (!dn && (x === '休' || x === '出')))) || (noChange && x === '出変');
-  const wLabel = x => !dn && x === '休' ? '休変' : x;   // 隔日の「休」ボタンは「休変」と出す（保存は「休」）
+  const init = Values.isRevenue(current) ? String(Values.revenue(current)) : (!dn && Values.isOff(current || '')) ? '出変休' : shortValue(String(current || ''));   // 隔日の休は「出変休」と出す（v92）
+  const words = dn ? ['出', '休', '有給', '欠勤', '出変出', 'クリア'] : ['出', '有給', '欠勤', '出変出', '休', 'クリア'];
+  // 押せないボタン：有給・欠勤（隔日は出・出変休も）は noPaid の日、出変出は noChange の日
+  const blocked = x => (noPaid && (x === '有給' || x === '欠勤' || (!dn && (x === '休' || x === '出')))) || (noChange && x === '出変出');
+  const wLabel = x => !dn && x === '休' ? '出変休' : x;   // 隔日の「休」ボタンは「出変休」と出す（保存は「休」）
   const body = info +
     `<div class="field" style="margin-top:6px"><div class="inwrap">` +
     `<input id="rev" class="inp" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="done" placeholder="営収" aria-label="営収" value="${init.length <= Values.MAX_DIGITS ? esc(init) : ''}">` +
     `<button class="clr" id="clr" aria-label="入力を消す" ${init ? '' : 'hidden'}>✕</button></div><div class="errtxt" id="err"></div></div>` +
     `<div class="wbtns">${words.map(x => `<button data-w="${x}"${blocked(x) ? ` disabled aria-label="${wLabel(x)}（入力できない日です）"` : ''}>${wLabel(x)}</button>`).join('')}</div>` +
+    (dn ? '' : `<div style="font-size:12px;color:#666;margin-top:2px">出変休＝出番を移して休む出番日<br>出変出＝出番を移して乗る日</div>`) +
     `<div class="field kfield"><label for="kous">拘束時間</label><input id="kous" class="inp" type="text" autocomplete="off" placeholder="--:--" aria-label="拘束時間" value="${esc(kStore()[d] || '')}"><span class="khint" id="khint"></span><span class="errtxt" id="kerr"></span></div>` +
     `<div class="field"><textarea id="memo" class="inp memo" rows="2" maxlength="300" placeholder="メモ" aria-label="メモ">${esc((data.memos || {})[d] || '')}</textarea></div>`;
   openDialog({
@@ -1054,30 +1056,30 @@ function dayDialog(d) {
       const setErr = m => { err.textContent = m || ''; inp.classList.toggle('err', !!m); };
       const send = (raw, checked) => {
         if (!kOk()) return;
-        // 隔日：となりの出番でない日に乗務の記録があるのに、この出番日へ欠勤・有給を入れる時は、休変の間違いでないか聞く
+        // 隔日：となりの出番でない日に乗務の記録があるのに、この出番日へ欠勤・有給を入れる時は、出変休の間違いでないか聞く
         const nv = Values.normalizeInput(raw);
         if (!dn && !checked && nv && (Values.isAbsent(nv) || Values.isPaid(nv))) {
           const moved = movedNeighbor(d);
           if (moved) {
             const md = x => `${dMonth(x)}/${dDay(x)}`, w = Values.isPaid(nv) ? '有給' : '欠勤';
             openDialog({
-              title: '休変ではありませんか？',
-              body: `<div style="font-size:14px">となりの${md(moved)}（出番でない日）に乗務の記録があります。出番を${md(moved)}に移したのなら、${md(d)}は${w}ではなく「休変」です。</div>`,
+              title: '出変休ではありませんか？',
+              body: `<div style="font-size:14px">となりの${md(moved)}（出番でない日）に乗務の記録があります。出番を${md(moved)}に移したのなら、${md(d)}は${w}ではなく「出変休」です。</div>`,
               buttons: [{ label: 'キャンセル' }, { label: `${w}のまま入れる`, onClick: () => { setTimeout(() => send(raw, true), 0); } },
-                { label: '休変にする', cls: '', onClick: () => { setTimeout(() => send('休', 'noAsk'), 0); } }]
+                { label: '出変休にする', cls: '', onClick: () => { setTimeout(() => send('休', 'noAsk'), 0); } }]
             });
             return;
           }
         }
-        // 隔日：出番でない日（出番を移して乗務した日）の金額を消す時は、「出変」に戻すか、出番変更も取り消すか聞く（v89）
+        // 隔日：出番でない日（出番を移して乗務した日）の金額を消す時は、「出変出」に戻すか、出番変更も取り消すか聞く（v89）
         const cur = led.store[d] == null ? '' : String(led.store[d]);
         if (!dn && !checked && nv === '' && !isOwnShift(d) && Values.isRevenue(cur)) {
           const md = x => `${dMonth(x)}/${dDay(x)}`, getS = x => data.sales[x] == null ? '' : String(data.sales[x]);
           const offs = [addDays(d, -1), addDays(d, 1)].filter(x => isOwnShift(x) && Values.isOff(getS(x)));
           openDialog({
             title: '金額を消しますか？',
-            body: `<div style="font-size:14px">${md(d)}は出番でない日に乗務した日（出変）です。金額だけ消す時は「出変」に戻します。` +
-              (offs.length ? `出番変更をやめた時は、${offs.map(md).join('・')}の休変も消します。` : '') + '</div>',
+            body: `<div style="font-size:14px">${md(d)}は出番でない日に乗務した日（出変出）です。金額だけ消す時は「出変出」に戻します。` +
+              (offs.length ? `出番変更をやめた時は、${offs.map(md).join('・')}の出変休も消します。` : '') + '</div>',
             buttons: [{ label: 'キャンセル' },
               { label: offs.length ? '出番変更も取り消す' : '空にする', onClick: () => { setTimeout(() => {
                 send('', 'noAsk');
@@ -1086,9 +1088,9 @@ function dayDialog(d) {
                 const s2 = Object.assign({}, data.sales); for (const x of offs) s2[x] = '';
                 update(Object.assign({}, data, { sales: s2 }));
                 const note = paidNote(offs[0], '', ym, before);
-                toast(`${md(d)}を空にして、${offs.map(md).join('・')}の休変も消しました` + (note ? '\n' + note : ''));
+                toast(`${md(d)}を空にして、${offs.map(md).join('・')}の出変休も消しました` + (note ? '\n' + note : ''));
               }, 0); } },
-              { label: '「出変」に戻す', cls: '', onClick: () => { setTimeout(() => send('出変', 'noAsk'), 0); } }]
+              { label: '「出変出」に戻す', cls: '', onClick: () => { setTimeout(() => send('出変出', 'noAsk'), 0); } }]
           });
           return;
         }
@@ -1099,7 +1101,7 @@ function dayDialog(d) {
         if (memoChanged()) saveMemo(d, memoEl.value, true); else refreshAll();
         if (r.msg) toast(r.msg);
         done();
-        if (!dn && r.ok && checked !== 'noAsk') setTimeout(() => afterShiftMove(d, prev), 0);   // 休変・出変を入れた・消した時は、相方を聞く
+        if (!dn && r.ok && checked !== 'noAsk') setTimeout(() => afterShiftMove(d, prev), 0);   // 出変休・出変出を入れた・消した時は、相方を聞く
       };
       inp.addEventListener('input', () => {
         const digits = inp.value.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFF10 + 48)).replace(/\D/g, '');
@@ -1399,12 +1401,12 @@ function renderSettingWeatherBtn() {
   b.disabled = Weather.loading; b.textContent = Weather.loading ? '取得中…' : '今すぐ更新';
 }
 /**
- * 隔日の出番変更の相方：休変を入れたら前日・翌日のどちらを出変にするか、出変を入れたら前日・翌日のどちらの出番日を休変にするかを聞く。
- * 休変・出変を外した時は、となりに残った相方も消すか聞く。聞く画面から入れた値では、もう聞き返さない
+ * 隔日の出番変更の相方：出変休を入れたら前日・翌日のどちらを出変出にするか、出変出を入れたら前日・翌日のどちらの出番日を出変休にするかを聞く。
+ * 出変休・出変出を外した時は、となりに残った相方も消すか聞く。聞く画面から入れた値では、もう聞き返さない
  */
 /**
- * 出番日 d のとなりで、出番でないのに乗務の記録（出変・営収・出）があり、まだ相方の休変がない日。なければ null。
- * 相方がある＝その日のもう片方のとなりの出番日が休変になっている
+ * 出番日 d のとなりで、出番でないのに乗務の記録（出変出・営収・出）があり、まだ相方の出変休がない日。なければ null。
+ * 相方がある＝その日のもう片方のとなりの出番日が出変休になっている
  */
 function movedNeighbor(d) {
   if (!isOwnShift(d)) return null;
@@ -1412,7 +1414,7 @@ function movedNeighbor(d) {
   for (const x of [addDays(d, -1), addDays(d, 1)]) {
     if (isOwnShift(x)) continue;
     const n = Values.norm(get(x));
-    if (!(n === '出変' || n === '出' || Values.isRevenue(get(x)))) continue;
+    if (!(n === '出変出' || n === '出' || Values.isRevenue(get(x)))) continue;
     const other = x < d ? addDays(x, -1) : addDays(x, 1);
     if (isOwnShift(other) && Values.isOff(get(other))) continue;   // もう片方の出番日から移した分
     return x;
@@ -1422,7 +1424,7 @@ function movedNeighbor(d) {
 function afterShiftMove(d, prev) {
   const st = data.sales, get = x => st[x] == null ? '' : String(st[x]);
   const v = get(d), md = x => `${dMonth(x)}/${dDay(x)}`;
-  const isChg = x => Values.norm(x) === '出変';
+  const isChg = x => Values.norm(x) === '出変出';
   const near = [addDays(d, -1), addDays(d, 1)];
   const empty = x => get(x).trim() === '';
   const side = x => x < d ? '前日' : '翌日';
@@ -1431,36 +1433,36 @@ function afterShiftMove(d, prev) {
     if (!cand.length) return;
     openDialog({
       title, body: `<div style="font-size:14px">${msg}</div>`,
-      buttons: cand.map(x => ({ label: `${side(x)}（${md(x)}）を${pairWord === '休' ? '休変' : '出変'}にする`, cls: '', onClick: () => {
-        const r = submit(x, pairWord); refreshAll(); toast(r.ok ? `${md(x)}を${pairWord === '休' ? '休変' : '出変'}にしました` + (r.msg ? '\n' + r.msg : '') : r.msg);
+      buttons: cand.map(x => ({ label: `${side(x)}（${md(x)}）を${pairWord === '休' ? '出変休' : '出変出'}にする`, cls: '', onClick: () => {
+        const r = submit(x, pairWord); refreshAll(); toast(r.ok ? `${md(x)}を${pairWord === '休' ? '出変休' : '出変出'}にしました` + (r.msg ? '\n' + r.msg : '') : r.msg);
       } })).concat([{ label: '自分で入れる（離れた日など）' }])
     });
   };
   const worked = x => isChg(get(x)) || Values.isWork(get(x)) || Values.isRevenue(get(x));
-  // 出番でない日 x の相方の休変（x のとなりの出番日の休変。d は除く）がもうあるか
-  // y の休変は、y の反対どなりにも乗務の記録（出番でない日）がある時はそちらの相方とみなす
+  // 出番でない日 x の相方の出変休（x のとなりの出番日の出変休。d は除く）がもうあるか
+  // y の出変休は、y の反対どなりにも乗務の記録（出番でない日）がある時はそちらの相方とみなす
   const paired = x => [addDays(x, -1), addDays(x, 1)].some(y => {
     if (y === d || !isOwnShift(y) || !Values.isOff(get(y))) return false;
     const z = y < x ? addDays(y, -1) : addDays(y, 1);
     return isOwnShift(z) || !worked(z);
   });
   if (Values.isOff(v) && !Values.isOff(prev)) {
-    // となりの出番でない日に、もう乗務の記録（営収・出変）があって相方がいなければ、その日と組なので聞かない
+    // となりの出番でない日に、もう乗務の記録（営収・出変出）があって相方がいなければ、その日と組なので聞かない
     if (near.some(x => !isOwnShift(x) && worked(x) && !paired(x))) return;
-    return ask('出変', near.filter(x => !isOwnShift(x) && empty(x)), 'どこに移しましたか？', `${md(d)}を休変にしました。乗務する日に「出変」を入れます。`);
+    return ask('出変出', near.filter(x => !isOwnShift(x) && empty(x)), 'どこに移しましたか？', `${md(d)}を出変休にしました。乗務する日に「出変出」を入れます。`);
   }
-  // 出番でない日に営収を入れた時（空欄・出変からでなく）も、移す前の出番日を聞く。相方の休変がもうあれば聞かない
+  // 出番でない日に営収を入れた時（空欄・出変出からでなく）も、移す前の出番日を聞く。相方の出変休がもうあれば聞かない
   if (!isOwnShift(d) && Values.isRevenue(v) && !Values.isRevenue(prev) && !isChg(prev) && !paired(d)) {
-    return ask('休', near.filter(x => isOwnShift(x) && empty(x)), 'どの出番日から移しましたか？', `${md(d)}は出番でない日です。出番を移したのなら、移す前の出番日に「休変」を入れます。`);
+    return ask('休', near.filter(x => isOwnShift(x) && empty(x)), 'どの出番日から移しましたか？', `${md(d)}は出番でない日です。出番を移したのなら、移す前の出番日に「出変休」を入れます。`);
   }
   if (isChg(v) && !isChg(prev) && !paired(d)) {
-    return ask('休', near.filter(x => isOwnShift(x) && empty(x)), 'どの出番日から移しましたか？', `${md(d)}を出変にしました。移す前の出番日に「休変」を入れます。`);
+    return ask('休', near.filter(x => isOwnShift(x) && empty(x)), 'どの出番日から移しましたか？', `${md(d)}を出変出にしました。移す前の出番日に「出変休」を入れます。`);
   }
   // 外した：となりに残った相方を消すか聞く
   const leftover = (word, test) => {
-    const pairs = near.filter(x => test(get(x)) && (word === '出変' ? !isOwnShift(x) : isOwnShift(x)));
+    const pairs = near.filter(x => test(get(x)) && (word === '出変出' ? !isOwnShift(x) : isOwnShift(x)));
     if (!pairs.length) return;
-    confirmDialog(`${word}も消しますか？`, `${md(d)}の${word === '出変' ? '休変' : '出変'}を外しました。となりの${pairs.map(md).join('・')}に${word}が残っています。出番変更を取り消したのなら、${word}も消してください。`, `${word}を消す`, () => {
+    confirmDialog(`${word}も消しますか？`, `${md(d)}の${word === '出変出' ? '出変休' : '出変出'}を外しました。となりの${pairs.map(md).join('・')}に${word}が残っています。出番変更を取り消したのなら、${word}も消してください。`, `${word}を消す`, () => {
       const yms = [...new Set(pairs.map(Shift.periodMonthOf))], before = yms.map(ym => ledger().consumedPaidIn(ym));
       const s2 = Object.assign({}, data.sales); for (const x of pairs) s2[x] = '';
       update(Object.assign({}, data, { sales: s2 }));
@@ -1468,9 +1470,9 @@ function afterShiftMove(d, prev) {
       toast(`${pairs.map(md).join('・')}の${word}を消しました` + (notes.length ? '\n' + notes.join('\n') : ''));
     });
   };
-  if (Values.isOff(prev) && !Values.isOff(v)) return leftover('出変', isChg);
-  // 出変の日に営収を入れた時（乗務した）は外したのではないので聞かない
-  if (isChg(prev) && !isChg(v) && !Values.isRevenue(v)) return leftover('休変', x => Values.isOff(x));
+  if (Values.isOff(prev) && !Values.isOff(v)) return leftover('出変出', isChg);
+  // 出変出の日に営収を入れた時（乗務した）は外したのではないので聞かない
+  if (isChg(prev) && !isChg(v) && !Values.isRevenue(v)) return leftover('出変休', x => Values.isOff(x));
 }
 /** 今の画面と勤務が違う日を押した時：入力はせず、その日の勤務の画面に切り替えられるようにする */
 function wrongWorkDialog(d) {
@@ -1697,9 +1699,9 @@ function renderSetting() {
     ${standalone ? '' : `<div class="card" style="background:#FFF8E8"><h2>📱 ホーム画面に追加</h2>
       <div style="font-size:14px">Safariの共有ボタン（□↑）→「ホーム画面に追加」で、アプリのように全画面で使えます。ホーム画面から開くと、しばらく使わなくてもデータが消されにくくなります。</div></div>`}
     <div class="card" style="background:#F8F8FF"><h2>📖 使い方</h2><ul class="help">
-      <li><b>入力</b>　日付をタップ → 営収の金額を入れて「保存」。出・休・有給・欠勤・出変は、ボタンを押すだけで記録されます。</li>
-      <li><b>マスの色（自分の班）</b>　班の色＝乗務する日（出番日・出変）、白＝乗務しない日（出番でない日・休んだ日）。休んだ理由はラベルの色で見分けます（休変＝灰色、有給＝緑、欠勤＝赤、公出消＝オレンジ）。</li>
-      <li><b>出番変更（隔日）</b>　乗務する先の日（出番でない日）に「出変」、移す前の出番日に「休変」を入れます（2つで1組）。締め日をまたいで移すと、その期間の合計日数と公出の数が変わります。出・有給・欠勤・休変は出番日だけ、出変は出番でない日だけに入れられます。「出」は、乗務する（した）出番日で営収がまだの日に使います。</li>
+      <li><b>入力</b>　日付をタップ → 営収の金額を入れて「保存」。出・休・有給・欠勤・出変出は、ボタンを押すだけで記録されます。</li>
+      <li><b>マスの色（自分の班）</b>　班の色＝乗務する日（出番日・出変出）、白＝乗務しない日（出番でない日・休んだ日）。休んだ理由はラベルの色で見分けます（出変休＝灰色、有給＝緑、欠勤＝赤、公出消＝オレンジ）。</li>
+      <li><b>出番変更（隔日）</b>　乗務する先の日（出番でない日）に「出変出」、移す前の出番日に「出変休」を入れます（2つで1組）。締め日をまたいで移すと、その期間の合計日数と公出の数が変わります。出・有給・欠勤・出変休は出番日だけ、出変出は出番でない日だけに入れられます。「出」は、乗務する（した）出番日で営収がまだの日に使います。</li>
       <li><b>自分の班</b>　出番日・公出・有給の判定は、設定の「自分の班（勤務）」で行います。上の「▼」でほかの班を選ぶと、その班の予定を見られます（入力・集計は自分の班のまま）。異動や、隔日と日勤・夜勤の切り替えがあったら、設定で「この日から◯班（日勤・夜勤）」を追加します。有給残は隔日と日勤・夜勤を通して数えます。</li>
       <li><b>メモ</b>　入力画面の一番下に書き、「保存」で保存します。メモがある日は <b style="color:#7B1FA2">㋱</b> が付きます。</li>
       <li><b>色と印</b>　濃い紫＝営収あり、薄い赤＝有給、赤＝欠勤、赤枠＝残っている公出、㊒＝有給の付与日。</li>
@@ -1764,9 +1766,9 @@ function showNews() {
     title: '📢 変わったところ',
     body: `<ul style="padding-left:1.2em;margin:0;font-size:14px">` +
       li('<b>🚕 自分の班</b>：出番日・公出・有給は「自分の班」で判定します。上の「▼」でほかの班を選ぶと、予定を見るだけになります。異動した時は設定画面の「自分の班」で追加します。') +
-      li('<b>🔁 出番変更</b>：移す前の出番日に「休変」、乗務する日に「出変」を入れます（2つで1組）。休変のマスは白、出変のマスは班の色になります。') +
-      li('<b>⚠ 休変の入れ忘れ</b>：過去の期間に入れ忘れらしい日があると、集計欄に出ます。「休変にする」で直せます。') +
-      li('<b>🔢 乗務（出番）</b>：営収が入った日だけ数えます（「出」「出変」の予定は数えません）。期間の途中の見込みは、給料計算の画面で数字を直して見てください。') +
+      li('<b>🔁 出番変更</b>：移す前の出番日に「出変休」、乗務する日に「出変出」を入れます（2つで1組）。出変休のマスは白、出変出のマスは班の色になります。') +
+      li('<b>⚠ 出変休の入れ忘れ</b>：過去の期間に入れ忘れらしい日があると、集計欄に出ます。「出変休にする」で直せます。') +
+      li('<b>🔢 乗務（出番）</b>：営収が入った日だけ数えます（「出」「出変出」の予定は数えません）。期間の途中の見込みは、給料計算の画面で数字を直して見てください。') +
       li('<b>🔶 欠勤</b>：公出がある期間に休んだ日は、欠勤ではなく公出消になります。') +
       li('<b>🌴 有給残</b>：隔日と日勤・夜勤を通して数えます。') +
       `</ul><div style="font-size:13px;color:#666;margin-top:6px">マスの色や線の意味は、集計欄の「❓ マスの見かた」でいつでも見られます。</div>`,
@@ -2115,10 +2117,10 @@ function confirmRevenueImport(rows) {
     const cur = store[x.date] || '';
     const curRev = Values.isRevenue(cur);
     let st, on = true;
-    // 出番の日か：隔日は自分の班の出番日、日勤・夜勤は平日。そうでなくても「出」「出変」や営収が入っていれば出番（出番変更・公出）
+    // 出番の日か：隔日は自分の班の出番日、日勤・夜勤は平日。そうでなくても「出」「出変出」や営収が入っていれば出番（出番変更・公出）
     const n = Values.norm(cur);
     const workDay = (dn ? (dow(x.date) !== 0 && dow(x.date) !== 6 && !Holidays.isHoliday(x.date)) : isOwnShift(x.date))
-      || n === '出' || n === '出変' || curRev;
+      || n === '出' || n === '出変出' || curRev;
     const offDay = !workDay;
     if (x.out) { st = '期間外'; on = false; }
     else if (x.amount === null) { st = '読めず'; on = false; }
@@ -2184,7 +2186,7 @@ function confirmRevenueImport(rows) {
       { label: '取り込む', cls: '', onClick: () => {
         const ov = document.querySelector('.rvt').closest('.ov');
         const ns = Object.assign({}, storeFor(p)), nk = Object.assign({}, kStore()); let n = 0, bad = 0, nkou = 0;
-        const bare = [];   // 隔日：空欄だった出番でない日に営収を入れた日（休変の入れ忘れを聞く）
+        const bare = [];   // 隔日：空欄だった出番でない日に営収を入れた日（出変休の入れ忘れを聞く）
         ov.querySelectorAll('input[type=checkbox]').forEach(c => {
           if (!c.checked) return;
           const x = items[+c.dataset.i]; if (x.lock) return;
@@ -2206,8 +2208,8 @@ function confirmRevenueImport(rows) {
 }
 
 /**
- * 営収取込のあと：出番でない日に営収を入れたのに、となりの出番日に休変がない日を知らせる。
- * 出番を移したのなら、となりの空欄の出番日をボタンで休変にできる
+ * 営収取込のあと：出番でない日に営収を入れたのに、となりの出番日に出変休がない日を知らせる。
+ * 出番を移したのなら、となりの空欄の出番日をボタンで出変休にできる
  */
 function askMovedAfterImport(dates) {
   const get = x => data.sales[x] == null ? '' : String(data.sales[x]), md = x => `${dMonth(x)}/${dDay(x)}`;
@@ -2217,17 +2219,17 @@ function askMovedAfterImport(dates) {
   const rows = list.map(x => {
     const cand = near(x).filter(y => get(y).trim() === '');
     return `<div style="margin-top:8px"><b>${md(x)}（${WEEK[dow(x)]}）</b>は出番でない日です。` +
-      (cand.length ? `<div class="hrow" style="flex-wrap:wrap;margin-top:4px">${cand.map(y => `<button class="btn" data-off="${y}">${md(y)}を休変にする</button>`).join('')}</div>`
+      (cand.length ? `<div class="hrow" style="flex-wrap:wrap;margin-top:4px">${cand.map(y => `<button class="btn" data-off="${y}">${md(y)}を出変休にする</button>`).join('')}</div>`
         : '<div style="font-size:13px;color:#666">となりに空欄の出番日がありません。必要ならカレンダーで直してください。</div>') + '</div>';
   }).join('');
   openDialog({
-    title: '休変の入れ忘れはありませんか？',
-    body: `<div style="font-size:14px">出番でない日に営収を取り込みました。出番を移した日なら、移す前の出番日に「休変」を入れてください。${rows}</div>`,
+    title: '出変休の入れ忘れはありませんか？',
+    body: `<div style="font-size:14px">出番でない日に営収を取り込みました。出番を移した日なら、移す前の出番日に「出変休」を入れてください。${rows}</div>`,
     buttons: [{ label: '閉じる', cls: '' }],
     onMount: ov => ov.querySelectorAll('[data-off]').forEach(b => b.onclick = () => {
       const y = b.dataset.off, r = submit(y, '休'); refreshAll();
-      toast(r.ok ? `${md(y)}を休変にしました` + (r.msg ? '\n' + r.msg : '') : r.msg);
-      if (r.ok) b.closest('.hrow').innerHTML = `<span style="color:#2F855A">✅ ${md(y)}を休変にしました</span>`;
+      toast(r.ok ? `${md(y)}を出変休にしました` + (r.msg ? '\n' + r.msg : '') : r.msg);
+      if (r.ok) b.closest('.hrow').innerHTML = `<span style="color:#2F855A">✅ ${md(y)}を出変休にしました</span>`;
     })
   });
 }

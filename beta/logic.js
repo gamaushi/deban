@@ -33,9 +33,10 @@ const floorMod = (a, n) => ((a % n) + n) % n;
 
 // ===== 営収欄の値（Values.kt）=====
 const Values = {
-  ALLOWED_WORDS: new Set(['出', '休', '休み', '出変', '有給', '有休', '欠勤', '公出消', '公消']),
+  ALLOWED_WORDS: new Set(['出', '休', '休み', '出変出', '出変', '出変休', '休変', '有給', '有休', '欠勤', '公出消', '公消']),
   MAX_DIGITS: 6,
-  norm: v => String(v).trim().replace(/\s+/g, '').toLowerCase(),
+  // v92：会社の言い方に合わせて「休変」→「出変休」、「出変」→「出変出」に変えた。古い書き方・手入力の「出変休」も同じ値として読む（休む日は保存は「休」）
+  norm: v => { const n = String(v).trim().replace(/\s+/g, '').toLowerCase(); return n === '出変' ? '出変出' : (n === '出変休' || n === '休変') ? '休' : n; },
   numberOrNull(v) {
     const t = String(v).trim();
     if (t === '' || !/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(t)) return null;
@@ -46,7 +47,7 @@ const Values = {
   isWork: v => Values.norm(v) === '出',
   isPaid: v => { const n = Values.norm(v); return n === '有給' || n === '有休'; },
   isAbsent: v => Values.norm(v) === '欠勤',
-  /** 休（隔日では「休変」＝出番変更で休みになった出番日） */
+  /** 休（隔日では「出変休」＝出番変更で休みになった出番日） */
   isOff: v => { const n = Values.norm(v); return n === '休' || n === '休み'; },
   /** 入力値を検証して保存用の文字列を返す。不正なら null */
   normalizeInput(raw) {
@@ -107,7 +108,7 @@ const Shift = {
   START: '2025-01-01',
   DUTY_PATTERNS: ['1-4', '2-5', '1-3', '2-4', '3-5'],
   NEW_RULE_DATE: '2026-04-19',
-  /** 空欄の出番日の注意を出し始める締め日（v69）。それより前の期間は、休変を入れる前の古い記録なので注意しない */
+  /** 空欄の出番日の注意を出し始める締め日（v69）。それより前の期間は、出変休を入れる前の古い記録なので注意しない */
   BLANK_WARN_FROM: '2026-12-18',
   PATTERN_KEYS: [DAILY_NIGHT, '1', '2', '3', '4', '5', '1-3', '2-4', '3-5', '1-4', '2-5'],
   PATTERN_LABELS: {
@@ -233,8 +234,8 @@ class Ledger {
     return Object.entries(this.store).filter(([k, v]) => k >= s && k <= e && String(v).trim() !== '').sort((a, b) => a[0] < b[0] ? -1 : 1);
   }
   /**
-   * 隔日の、出番変更を入れた実際の出番の日：班の出番日から「休」（休変）の日を除き、
-   * 出番でない日の「出変」・営収の日を足す（v57より前に出番でない日へ入れた「出」も出変として数える）。締め日をまたいで出番を移すと、期間の日数が変わる
+   * 隔日の、出番変更を入れた実際の出番の日：班の出番日から「休」（出変休）の日を除き、
+   * 出番でない日の「出変出」・営収の日を足す（v57より前に出番でない日へ入れた「出」も出変出として数える）。締め日をまたいで出番を移すと、期間の日数が変わる
    */
   actualShiftDays(ym) {
     if (this._actual.has(ym)) return this._actual.get(ym);
@@ -242,23 +243,23 @@ class Ledger {
       const v = this.store[d] == null ? '' : this.store[d];
       if (this.isShift(d)) return !Values.isOff(v);
       const n = Values.norm(v);
-      return n === '出変' || n === '出' || Values.isRevenue(v);
+      return n === '出変出' || n === '出' || Values.isRevenue(v);
     });
     this._actual.set(ym, r); return r;
   }
   /**
-   * 休変の入れ忘れらしい出番日 [{ date, moved }]（過去の期間も含む）：今日より前の出番日が空欄か「出」のまま（営収なし）で、
-   * となりの出番でない日（moved）に乗務の記録（出変・出・営収）があり、その日の相方の休変がどちらのとなりにもない
+   * 出変休の入れ忘れらしい出番日 [{ date, moved }]（過去の期間も含む）：今日より前の出番日が空欄か「出」のまま（営収なし）で、
+   * となりの出番でない日（moved）に乗務の記録（出変出・出・営収）があり、その日の相方の出変休がどちらのとなりにもない
    */
   missedOffDays(ym) {
     const today = todayIso(), st = this.store, out = [];
     const get = x => st[x] == null ? '' : String(st[x]).trim();
-    const worked = x => { const n = Values.norm(get(x)); return n === '出変' || n === '出' || Values.isRevenue(get(x)); };
+    const worked = x => { const n = Values.norm(get(x)); return n === '出変出' || n === '出' || Values.isRevenue(get(x)); };
     for (const d of Shift.datesOf(ym)) {
       if (d >= today || !this.isShift(d) || !(get(d) === '' || Values.isWork(get(d)))) continue;
       for (const x of [addDays(d, -1), addDays(d, 1)]) {
         if (this.isShift(x) || !worked(x)) continue;
-        // x の相方の休変：x のとなりの出番日 y の休変。ただし y の反対どなりにも乗務の記録があれば、そちらの相方とみなす
+        // x の相方の出変休：x のとなりの出番日 y の出変休。ただし y の反対どなりにも乗務の記録があれば、そちらの相方とみなす
         if ([addDays(x, -1), addDays(x, 1)].some(y => {
           if (!this.isShift(y) || !Values.isOff(get(y))) return false;
           const z = y < x ? addDays(y, -1) : addDays(y, 1);
@@ -340,15 +341,15 @@ class Ledger {
     const planned = Shift.datesOf(ym).filter(d => this.isShift(d)).length;   // 班の決まった出番日の数
     // 締め日を過ぎた期間で、何か入力がある（使い始めている）のに空欄のままの出番日
     const ended = Shift.periodEnd(ym) < iso(new Date().getFullYear(), new Date().getMonth() + 1, new Date().getDate());
-    // 休変の入れ忘れらしい日は全期間で知らせる。それ以外の空欄は v69 以降の締めの期間だけ
+    // 出変休の入れ忘れらしい日は全期間で知らせる。それ以外の空欄は v69 以降の締めの期間だけ
     const missedOff = this.missedOffDays(ym), missedSet = new Set(missedOff.map(x => x.date));
     const blankShiftDays = ended && Shift.periodEnd(ym) >= Shift.BLANK_WARN_FROM && this.valuesIn(ym).length
       ? Shift.datesOf(ym).filter(d => this.isShift(d) && !missedSet.has(d) && (this.store[d] == null || String(this.store[d]).trim() === '')) : [];
     const vs = this.valuesIn(ym);
     const consumed = this.consumedPaidIn(ym);
     const records = vs.filter(x => Values.isRevenue(x[1])).sort((a, b) => a[0] < b[0] ? 1 : -1);
-    // 乗務の予定：出番日の「出」と、出番でない日の「出変」（営収がまだの日）
-    const scheduled = vs.filter(x => Values.isWork(x[1]) || Values.norm(x[1]) === '出変').length;
+    // 乗務の予定：出番日の「出」と、出番でない日の「出変出」（営収がまだの日）
+    const scheduled = vs.filter(x => Values.isWork(x[1]) || Values.norm(x[1]) === '出変出').length;
     const paidAll = vs.filter(x => Values.isPaid(x[1]));
     const paid = paidAll.filter(x => !consumed.has(x[0])).length;
     const consumedPaid = consumed.size;   // 公出取消し（公出消になった欠勤・有給）
@@ -356,7 +357,7 @@ class Ledger {
     const extraCount = Math.max(0, records.length - base);
     let baseRev = 0, extraRev = 0, baseCount = 0;
     records.forEach((r, i) => { if (i < extraCount) extraRev += Values.revenue(r[1]); else { baseRev += Values.revenue(r[1]); baseCount++; } });
-    // 出番数は営収が入った日（実際に乗務した日）だけ数える（v74）。出・出変の予定は数えない。期間の途中の見込みは給料計算の画面で数字を直して見る
+    // 出番数は営収が入った日（実際に乗務した日）だけ数える（v74）。出・出変出の予定は数えない。期間の途中の見込みは給料計算の画面で数字を直して見る
     const baseShifts = Math.max(0, records.length - extraCount);
     return {
       ym, dailyNight: false, periodStart: Shift.periodStart(ym), periodEnd: Shift.periodEnd(ym), base,
@@ -619,7 +620,7 @@ const Store = {
 
 /**
  * 乗務しない日（有給・有休・欠勤・休・休み）の拘束時間を消す（隔日は sales と kousoku、日勤・夜勤は dailyNight と kousokuDN）。
- * 出・出変・空欄・営収の日は残す。{ data, removed: [{ d, t }] } を返し、消すものがなければ data はそのまま
+ * 出・出変出・空欄・営収の日は残す。{ data, removed: [{ d, t }] } を返し、消すものがなければ data はそのまま
  */
 const isOffValue = v => Values.isPaid(v) || Values.isAbsent(v) || ['休', '休み'].includes(Values.norm(v == null ? '' : v));
 function dropOffKousoku(data) {
