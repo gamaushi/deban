@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v98（2026/12/18）';
+const APP_VERSION = 'v99（2026/12/18）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -1767,11 +1767,9 @@ function showNews() {
     title: '📢 変わったところ',
     // v98：見た目の変更だけを出す（操作の細かい変更は載せない）。隔日と日勤・夜勤で分ける
     body: `<ul style="padding-left:1.2em;margin:0;font-size:14px">` +
-      li('<b>締め日</b>：18日のマスの上に「締め日」の帯が付きます。') +
       li('<b>休んだ日のマス</b>：' + (pattern() === DAILY_NIGHT ? '有給・欠勤・公出消' : '出変休・有給・欠勤・公出消') + 'の日は、マスが白になります。休んだ理由は下のラベルの色で分かります（有給＝緑、欠勤＝赤、公出消＝オレンジ）。') +
       (pattern() === DAILY_NIGHT ? '' :
         li('<b>出番変更</b>：言い方を「出変休」（移す前の出番日）と「出変出」（乗務する日）に変えました。出番を移して乗務した日は、班の横に「変」が付きます。')) +
-      li('<b>集計欄</b>：数の単位を「回」から「出番」にそろえました。') +
       `</ul><div style="font-size:13px;color:#666;margin-top:6px">マスの色や線の意味は、集計欄の「❓ マスの見かた」でいつでも見られます。</div>`,
     buttons: [{ label: 'マスの見かた', onClick: () => { setTimeout(showLegend, 0); } }, { label: 'OK', cls: '' }]
   });
