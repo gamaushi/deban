@@ -33,9 +33,10 @@ const floorMod = (a, n) => ((a % n) + n) % n;
 
 // ===== 営収欄の値（Values.kt）=====
 const Values = {
-  ALLOWED_WORDS: new Set(['出', '休', '休み', '出変', '有給', '有休', '欠勤', '公出消', '公消']),
+  ALLOWED_WORDS: new Set(['出', '休', '休み', '出変出', '出変', '出変休', '休変', '有給', '有休', '欠勤', '公出消', '公消']),
   MAX_DIGITS: 6,
-  norm: v => String(v).trim().replace(/\s+/g, '').toLowerCase(),
+  // v92：会社の言い方に合わせて「休変」→「出変休」、「出変」→「出変出」に変えた。古い書き方・手入力の「出変休」も同じ値として読む（休む日は保存は「休」）
+  norm: v => { const n = String(v).trim().replace(/\s+/g, '').toLowerCase(); return n === '出変' ? '出変出' : (n === '出変休' || n === '休変') ? '休' : n; },
   numberOrNull(v) {
     const t = String(v).trim();
     if (t === '' || !/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(t)) return null;
@@ -46,7 +47,7 @@ const Values = {
   isWork: v => Values.norm(v) === '出',
   isPaid: v => { const n = Values.norm(v); return n === '有給' || n === '有休'; },
   isAbsent: v => Values.norm(v) === '欠勤',
-  /** 休（隔日では「休変」＝出番変更で休みになった出番日） */
+  /** 休（隔日では「出変休」＝出番変更で休みになった出番日） */
   isOff: v => { const n = Values.norm(v); return n === '休' || n === '休み'; },
   /** 入力値を検証して保存用の文字列を返す。不正なら null */
   normalizeInput(raw) {
@@ -107,6 +108,8 @@ const Shift = {
   START: '2025-01-01',
   DUTY_PATTERNS: ['1-4', '2-5', '1-3', '2-4', '3-5'],
   NEW_RULE_DATE: '2026-04-19',
+  /** 空欄の出番日の注意を出し始める締め日（v69）。それより前の期間は、出変休を入れる前の古い記録なので注意しない */
+  BLANK_WARN_FROM: '2026-12-18',
   PATTERN_KEYS: [DAILY_NIGHT, '1', '2', '3', '4', '5', '1-3', '2-4', '3-5', '1-4', '2-5'],
   PATTERN_LABELS: {
     [DAILY_NIGHT]: '日勤・夜勤', '1': '1班', '2': '2班', '3': '3班', '4': '4班', '5': '5班',
@@ -142,6 +145,16 @@ const Shift = {
     return out;
   },
   shiftDaysInPeriod: (ym, p) => Shift.datesOf(ym).filter(d => Shift.isShiftDay(d, p)),
+  /**
+   * 自分の班の履歴 [{ from: 'YYYY-MM-DD', hann: '1' }]（from の古い順）から、その日の自分の班を返す。
+   * 一番古い from より前の日は、一番古い班とする
+   */
+  hannAt(d, hist) {
+    let h = hist[0].hann;
+    for (const e of hist) { if (e.from <= d) h = e.hann; else break; }
+    return h;
+  },
+  isOwnShiftDay: (d, hist) => Shift.isShiftDay(d, Shift.hannAt(d, hist)),
   dailyNightDefault(d) {
     const w = dow(d);
     return (w !== 0 && w !== 6 && !Holidays.isHoliday(d)) ? '出' : '休';
@@ -176,8 +189,12 @@ const PaidLeave = {
       buckets.push({ days: Math.min(g.days, PaidLeave.MAX_GRANT), expire: g.expire });
       if (onGrant) onGrant(g, buckets.reduce((s, b) => s + b.days, 0));
       const next = i + 1 < gs.length ? gs[i + 1].date : null;
-      const used = usage.filter(u => u >= g.date && (next !== null ? u < next : u <= until)).length;
-      let usedDays = used * daysPerShift;
+      // usage は日付（この勤務の1出番＝daysPerShift日）か {date, days}（ほかの勤務の時に取った有給）
+      let usedDays = 0;
+      for (const u of usage) {
+        const d = typeof u === 'string' ? u : u.date;
+        if (d >= g.date && (next !== null ? d < next : d <= until)) usedDays += typeof u === 'string' ? daysPerShift : u.days;
+      }
       for (const b of buckets) {
         if (usedDays <= 0) break;
         const c = Math.min(b.days, usedDays); b.days -= c; usedDays -= c;
@@ -200,30 +217,58 @@ const PaidLeave = {
 // ===== 月の集計・公出・有給チェック（Ledger.kt）=====
 class Ledger {
   /** store: { "YYYY-MM-DD": "35000" | "出" | "有給" ... } */
-  constructor(store, pattern, hireDate) {
+  /** hist：隔日の自分の班の履歴。あれば、出番日かどうかは表示中の班ではなく、その日の自分の班で決める */
+  /** otherUsage：ほかの勤務（隔日／日勤・夜勤）の時に取った有給 [{date, days}]。有給残は通しで数える */
+  constructor(store, pattern, hireDate, hist, otherUsage) {
     this.store = store; this.pattern = pattern; this.hireDate = hireDate || null;
+    this.otherUsage = otherUsage || [];
+    this.hist = pattern !== DAILY_NIGHT && hist && hist.length ? hist : null;
     this.dailyNight = pattern === DAILY_NIGHT;
     this.dps = this.dailyNight ? 1 : 2;
     this._consumed = new Map(); this._red = new Map(); this._summary = new Map(); this._actual = new Map();
     this._usage = null; this._marks = null;
   }
+  isShift(d) { return this.hist ? Shift.isOwnShiftDay(d, this.hist) : Shift.isShiftDay(d, this.pattern); }
   valuesIn(ym) {
     const s = Shift.periodStart(ym), e = Shift.periodEnd(ym);
     return Object.entries(this.store).filter(([k, v]) => k >= s && k <= e && String(v).trim() !== '').sort((a, b) => a[0] < b[0] ? -1 : 1);
   }
   /**
-   * 隔日の、出番変更を入れた実際の出番の日：班の出番日から「休」（休変）の日を除き、
-   * 出番でない日の「出変」・営収の日を足す（v57より前に出番でない日へ入れた「出」も出変として数える）。締め日をまたいで出番を移すと、期間の日数が変わる
+   * 隔日の、出番変更を入れた実際の出番の日：班の出番日から「休」（出変休）の日を除き、
+   * 出番でない日の「出変出」・営収の日を足す（v57より前に出番でない日へ入れた「出」も出変出として数える）。締め日をまたいで出番を移すと、期間の日数が変わる
    */
   actualShiftDays(ym) {
     if (this._actual.has(ym)) return this._actual.get(ym);
     const r = Shift.datesOf(ym).filter(d => {
       const v = this.store[d] == null ? '' : this.store[d];
-      if (Shift.isShiftDay(d, this.pattern)) return !Values.isOff(v);
+      if (this.isShift(d)) return !Values.isOff(v);
       const n = Values.norm(v);
-      return n === '出変' || n === '出' || Values.isRevenue(v);
+      return n === '出変出' || n === '出' || Values.isRevenue(v);
     });
     this._actual.set(ym, r); return r;
+  }
+  /**
+   * 出変休の入れ忘れらしい出番日 [{ date, moved }]（過去の期間も含む）：今日より前の出番日が空欄か「出」のまま（営収なし）で、
+   * となりの出番でない日（moved）に乗務の記録（出変出・出・営収）があり、その日の相方の出変休がどちらのとなりにもない
+   */
+  missedOffDays(ym) {
+    const today = todayIso(), st = this.store, out = [];
+    const get = x => st[x] == null ? '' : String(st[x]).trim();
+    const worked = x => { const n = Values.norm(get(x)); return n === '出変出' || n === '出' || Values.isRevenue(get(x)); };
+    for (const d of Shift.datesOf(ym)) {
+      if (d >= today || !this.isShift(d) || !(get(d) === '' || Values.isWork(get(d)))) continue;
+      for (const x of [addDays(d, -1), addDays(d, 1)]) {
+        if (this.isShift(x) || !worked(x)) continue;
+        // x の相方の出変休：x のとなりの出番日 y の出変休。ただし y の反対どなりにも乗務の記録があれば、そちらの相方とみなす
+        if ([addDays(x, -1), addDays(x, 1)].some(y => {
+          if (!this.isShift(y) || !Values.isOff(get(y))) return false;
+          const z = y < x ? addDays(y, -1) : addDays(y, 1);
+          return this.isShift(z) || !worked(z);
+        })) continue;
+        out.push({ date: d, moved: x }); break;
+      }
+    }
+    return out;
   }
   initialExtra(ym) { return Math.max(0, this.actualShiftDays(ym).length - Shift.baseLimit(ymM(ym), false)); }
 
@@ -233,18 +278,20 @@ class Ledger {
     const days = vs.filter(x => Values.isRevenue(x[1]) || Values.isWork(x[1]) || Values.isPaid(x[1]) || Values.isAbsent(x[1])).length;
     return Math.max(0, days - Shift.baseLimit(ymM(ym), true));
   }
-  /** 公出消化扱いの有給（隔日は2026/4/19以降、日勤・夜勤は全期間）。欠勤が先に公出を消し、残った公出の数だけ日付の早い有給から公出消になる */
+  /**
+   * 公出消の日（隔日は2026/4/19以降、日勤・夜勤は全期間）。公出がある期間に休んだ日は、届けがなくても公出の取り消しになり欠勤にはならない（会社のルール）。
+   * 公出の数だけ、まず日付の早い欠勤から、残りは日付の早い有給から公出消にする（保存する値は「欠勤」「有給」のまま）。
+   * 欠勤を先にするのは、欠勤の記録が消えるほうが得で、有給は普通の有給として手当が出るため
+   */
   consumedPaidIn(ym) {
     if (this._consumed.has(ym)) return this._consumed.get(ym);
     let r = new Set();
-    if (this.dailyNight) {
+    if (this.dailyNight || Shift.isNewRulePeriod(ym)) {
       const vs = this.valuesIn(ym);
-      const slot = Math.max(0, this.dailyNightInitialExtra(ym) - vs.filter(x => Values.isAbsent(x[1])).length);
-      r = new Set(vs.filter(x => Values.isPaid(x[1])).slice(0, slot).map(x => x[0]));
-    } else if (Shift.isNewRulePeriod(ym)) {
-      const vs = this.valuesIn(ym);
-      const slot = Math.max(0, this.initialExtra(ym) - vs.filter(x => Values.isAbsent(x[1])).length);
-      r = new Set(vs.filter(x => Values.isPaid(x[1])).slice(0, slot).map(x => x[0]));
+      let slot = this.dailyNight ? this.dailyNightInitialExtra(ym) : this.initialExtra(ym);
+      const abs = vs.filter(x => Values.isAbsent(x[1])).slice(0, slot).map(x => x[0]);
+      slot -= abs.length;
+      r = new Set(abs.concat(vs.filter(x => Values.isPaid(x[1])).slice(0, Math.max(0, slot)).map(x => x[0])));
     }
     this._consumed.set(ym, r); return r;
   }
@@ -253,18 +300,19 @@ class Ledger {
     if (!this._usage) this._usage = Object.entries(this.store).filter(([k, v]) => Values.isPaid(v) && !this.isConsumed(k)).map(x => x[0]).sort();
     return this._usage;
   }
-  paidRemaining(asOf) { return this.hireDate ? PaidLeave.remaining(this.hireDate, asOf, this.paidUsage(), this.dps) : null; }
+  allUsage() { return this.otherUsage.length ? this.paidUsage().concat(this.otherUsage) : this.paidUsage(); }
+  paidRemaining(asOf) { return this.hireDate ? PaidLeave.remaining(this.hireDate, asOf, this.allUsage(), this.dps) : null; }
   get allGrantMarks() {
     if (!this._marks) {
       const n = new Date(); const until = iso(n.getFullYear() + 3, n.getMonth() + 1, Math.min(n.getDate(), 28));
-      this._marks = this.hireDate ? PaidLeave.grantMarks(this.hireDate, until, this.paidUsage(), this.dps) : new Map();
+      this._marks = this.hireDate ? PaidLeave.grantMarks(this.hireDate, until, this.allUsage(), this.dps) : new Map();
     }
     return this._marks;
   }
   displayValue(d) {
     const v = this.store[d];
     if (v === undefined) return '';
-    return Values.isPaid(v) && this.isConsumed(d) ? '公出消' : v;
+    return (Values.isPaid(v) || Values.isAbsent(v)) && this.isConsumed(d) ? '公出消' : v;
   }
   /** 赤枠（残っている公出の日） */
   publicDutyDates(ym) {
@@ -276,10 +324,9 @@ class Ledger {
       const initial = this.initialExtra(ym);
       const newRule = Shift.isNewRulePeriod(ym);
       const vs = this.valuesIn(ym);
-      const absent = vs.filter(x => Values.isAbsent(x[1])).length;
-      const consumed = this.consumedPaidIn(ym);
-      const paid = vs.filter(x => Values.isPaid(x[1]) && (!newRule || consumed.has(x[0]))).length;
-      const extra = initial - Math.min(absent + paid, initial);
+      // 新しいルールの期間は公出消の日（欠勤・有給）の数だけ、それより前は欠勤と有給の数だけ公出が消える
+      const used = newRule ? this.consumedPaidIn(ym).size : vs.filter(x => Values.isAbsent(x[1]) || Values.isPaid(x[1])).length;
+      const extra = initial - Math.min(used, initial);
       r = new Set(shiftDays.slice().sort().reverse().slice(0, extra));
     }
     this._red.set(ym, r); return r;
@@ -291,22 +338,30 @@ class Ledger {
   shiftSummary(ym) {
     const month = ymM(ym), base = Shift.baseLimit(month, false);
     const total = this.actualShiftDays(ym).length;
-    const planned = Shift.shiftDaysInPeriod(ym, this.pattern).length;   // 班の決まった出番日の数
+    const planned = Shift.datesOf(ym).filter(d => this.isShift(d)).length;   // 班の決まった出番日の数
+    // 締め日を過ぎた期間で、何か入力がある（使い始めている）のに空欄のままの出番日
+    const ended = Shift.periodEnd(ym) < iso(new Date().getFullYear(), new Date().getMonth() + 1, new Date().getDate());
+    // 出変休の入れ忘れらしい日は全期間で知らせる。それ以外の空欄は v69 以降の締めの期間だけ
+    const missedOff = this.missedOffDays(ym), missedSet = new Set(missedOff.map(x => x.date));
+    const blankShiftDays = ended && Shift.periodEnd(ym) >= Shift.BLANK_WARN_FROM && this.valuesIn(ym).length
+      ? Shift.datesOf(ym).filter(d => this.isShift(d) && !missedSet.has(d) && (this.store[d] == null || String(this.store[d]).trim() === '')) : [];
     const vs = this.valuesIn(ym);
     const consumed = this.consumedPaidIn(ym);
     const records = vs.filter(x => Values.isRevenue(x[1])).sort((a, b) => a[0] < b[0] ? 1 : -1);
-    const scheduled = vs.filter(x => Values.isWork(x[1])).length;
+    // 乗務の予定：出番日の「出」と、出番でない日の「出変出」（営収がまだの日）
+    const scheduled = vs.filter(x => Values.isWork(x[1]) || Values.norm(x[1]) === '出変出').length;
     const paidAll = vs.filter(x => Values.isPaid(x[1]));
-    const consumedPaid = paidAll.filter(x => consumed.has(x[0])).length;
-    const paid = paidAll.length - consumedPaid;
-    const absent = vs.filter(x => Values.isAbsent(x[1])).length;
+    const paid = paidAll.filter(x => !consumed.has(x[0])).length;
+    const consumedPaid = consumed.size;   // 公出取消し（公出消になった欠勤・有給）
+    const absent = vs.filter(x => Values.isAbsent(x[1]) && !consumed.has(x[0])).length;   // 公出消になった欠勤は数えない
     const extraCount = Math.max(0, records.length - base);
     let baseRev = 0, extraRev = 0, baseCount = 0;
     records.forEach((r, i) => { if (i < extraCount) extraRev += Values.revenue(r[1]); else { baseRev += Values.revenue(r[1]); baseCount++; } });
-    const baseShifts = Math.max(0, records.length + scheduled - extraCount);
+    // 出番数は営収が入った日（実際に乗務した日）だけ数える（v74）。出・出変出の予定は数えない。期間の途中の見込みは給料計算の画面で数字を直して見る
+    const baseShifts = Math.max(0, records.length - extraCount);
     return {
       ym, dailyNight: false, periodStart: Shift.periodStart(ym), periodEnd: Shift.periodEnd(ym), base,
-      shiftTotal: total, shiftBase: Math.min(total, base), shiftExtra: Math.max(0, total - base), shiftChange: total - planned,
+      shiftTotal: total, shiftBase: Math.min(total, base), shiftExtra: Math.max(0, total - base), shiftChange: total - planned, blankShiftDays, missedOff,
       baseRevenue: baseRev, extraRevenue: extraRev, totalRevenue: baseRev + extraRev,
       baseShifts, extraCount, absent, paid, consumedPaid, remainingToClear: base - (baseShifts + paid),
       scheduledWork: scheduled, actualWork: records.length,
@@ -327,9 +382,9 @@ class Ledger {
     const scheduledList = vs.filter(x => Values.isWork(x[1]));
     const consumed = this.consumedPaidIn(ym);
     const paidAll = vs.filter(x => Values.isPaid(x[1]));
-    const consumedPaid = paidAll.filter(x => consumed.has(x[0])).length;
-    const paid = paidAll.length - consumedPaid;   // 公出消の分は有給に数えない
-    const absent = vs.filter(x => Values.isAbsent(x[1])).length;
+    const paid = paidAll.filter(x => !consumed.has(x[0])).length;   // 公出消の分は有給に数えない
+    const consumedPaid = consumed.size;   // 公出取消し（公出消になった欠勤・有給）
+    const absent = vs.filter(x => Values.isAbsent(x[1]) && !consumed.has(x[0])).length;   // 公出消になった欠勤は数えない
     const all = records.map(x => [x[0], Values.revenue(x[1])]).concat(scheduledList.map(x => [x[0], 0]))
       .sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
     const extraDays = Math.max(0, all.length - base);
@@ -361,7 +416,7 @@ class Ledger {
     if (this.dailyNight) {
       // その日に有給を入れたと仮定して、公出消になるかを見る
       const trial = Object.assign({}, this.store); trial[d] = '有給';
-      if (new Ledger(trial, this.pattern, this.hireDate).isConsumed(d)) return { type: 'consumed' };
+      if (new Ledger(trial, this.pattern, this.hireDate, this.hist, this.otherUsage).isConsumed(d)) return { type: 'consumed' };
       return this.checkRemaining(d, ym);
     }
     if (d < Shift.NEW_RULE_DATE) return { type: 'normal' };
@@ -373,7 +428,7 @@ class Ledger {
   checkRemaining(d, ym) {
     if (!this.hireDate) return { type: 'blocked', reason: '入社年月日が未入力のため有給残を確認できません。設定画面で入社年月日を入力してください。' };
     const without = Object.assign({}, this.store); delete without[d];
-    const rem = new Ledger(without, this.pattern, this.hireDate).paidRemaining(Shift.periodEnd(ym));
+    const rem = new Ledger(without, this.pattern, this.hireDate, this.hist, this.otherUsage).paidRemaining(Shift.periodEnd(ym));
     if (!rem || rem.shifts < 1) return { type: 'blocked', reason: '有給残がありません。' };
     return { type: 'normal' };
   }
@@ -489,7 +544,7 @@ const Pension = {
 };
 
 // ===== 保存データ（Repository.kt と同じJSON形式）=====
-const DEFAULT_SETTINGS = () => ({ pattern: '1', hann: '1', pensionHistory: [], pensionConfirmed: [], noAccident: true, meeting: true, nikkin: true });
+const DEFAULT_SETTINGS = () => ({ pattern: '1', hann: '1', hannHistory: null, pensionHistory: [], pensionConfirmed: [], noAccident: true, meeting: true, nikkin: true });
 const Store = {
   pensionToJson: list => list.slice().sort((a, b) => a.from - b.from).map(e => {
     const o = { from: ymStr(e.from), hyoujyun: e.hyoujyun }; if (e.premium != null) o.premium = e.premium; return o;
@@ -510,6 +565,17 @@ const Store = {
     if (o && typeof o === 'object') for (const k of Object.keys(o)) { const d = parseDate(k); if (d) out[d] = o[k] == null ? '' : String(o[k]); }
     return out;
   },
+  /** 自分の班の履歴：正しい行だけ残して古い順に。同じ日付は後のものを使う。1件もなければ null（まだ決めていない） */
+  hannHistoryFromJson(a) {
+    if (!Array.isArray(a)) return null;
+    const m = new Map();
+    for (const o of a) {
+      const d = parseDate(o && o.from), h = o && String(o.hann);
+      if (d && ['1', '2', '3', '4', '5', DAILY_NIGHT].includes(h)) m.set(d, h);
+    }
+    const out = [...m.keys()].sort().map(from => ({ from, hann: m.get(from) }));
+    return out.length ? out : null;
+  },
   sortObj: m => Object.fromEntries(Object.keys(m).sort().map(k => [k, m[k]])),
   toJson(d) {
     return {
@@ -519,6 +585,7 @@ const Store = {
       dailyNightKousoku: Store.sortObj(d.kousokuDN || {}),   // 日勤・夜勤の拘束時間
       settings: {
         pattern: d.settings.pattern, hann: d.settings.hann,
+        hannHistory: d.settings.hannHistory || null,   // 自分の班の履歴（異動した日から使う班）
         pensionHistory: Store.pensionToJson(d.settings.pensionHistory),
         pensionConfirmed: d.settings.pensionConfirmed.slice().sort(),
         noAccident: d.settings.noAccident, meeting: d.settings.meeting, nikkin: d.settings.nikkin
@@ -532,6 +599,7 @@ const Store = {
       pattern: Shift.PATTERN_KEYS.includes(s.pattern) ? s.pattern : def.pattern,
       hann: (s.hann && s.hann !== DAILY_NIGHT && Shift.PATTERN_KEYS.includes(s.hann)) ? s.hann
         : (s.pattern && s.pattern !== DAILY_NIGHT && Shift.PATTERN_KEYS.includes(s.pattern) ? s.pattern : def.hann),
+      hannHistory: Store.hannHistoryFromJson(s.hannHistory),
       pensionHistory: (() => {
         const h = Store.pensionFromJson(s.pensionHistory);
         if (h.length) return h;
@@ -552,7 +620,7 @@ const Store = {
 
 /**
  * 乗務しない日（有給・有休・欠勤・休・休み）の拘束時間を消す（隔日は sales と kousoku、日勤・夜勤は dailyNight と kousokuDN）。
- * 出・出変・空欄・営収の日は残す。{ data, removed: [{ d, t }] } を返し、消すものがなければ data はそのまま
+ * 出・出変出・空欄・営収の日は残す。{ data, removed: [{ d, t }] } を返し、消すものがなければ data はそのまま
  */
 const isOffValue = v => Values.isPaid(v) || Values.isAbsent(v) || ['休', '休み'].includes(Values.norm(v == null ? '' : v));
 function dropOffKousoku(data) {
@@ -568,11 +636,21 @@ function dropOffKousoku(data) {
   return { data: out, removed };
 }
 
+/**
+ * 自分の班の履歴（隔日の班、または日勤・夜勤）。まだ決めていなければ、
+ * 日勤・夜勤を表示中なら日勤・夜勤、そうでなければ最後に選んだ隔日の班を全期間の班とする
+ */
+function ownHannHistory(settings) {
+  if (settings.hannHistory && settings.hannHistory.length) return settings.hannHistory;
+  const h = settings.pattern === DAILY_NIGHT ? DAILY_NIGHT : ['1', '2', '3', '4', '5'].includes(settings.hann) ? settings.hann : '1';
+  return [{ from: Shift.START, hann: h }];
+}
+
 // ===== バックアップ（Web版 cal.cgi と同じ形式）=====
 const Backup = {
   export(data) {
     const hann = data.settings.pattern !== DAILY_NIGHT ? data.settings.pattern : data.settings.hann;
-    const ledger = new Ledger(data.sales, hann, data.hireDate);
+    const ledger = new Ledger(data.sales, hann, data.hireDate, ownHannHistory(data.settings));
     const arr = (m, withConsumed) => Object.keys(m).sort().map(k => {
       const o = { date: k, value: m[k] };
       if (withConsumed && Values.isPaid(m[k]) && ledger.isConsumed(k)) o.consumedExtra = true;
@@ -581,6 +659,7 @@ const Backup = {
     return JSON.stringify({
       version: 1, exportDate: new Date().toISOString(),
       appPensionHistory: Store.pensionToJson(data.settings.pensionHistory),
+      appHannHistory: data.settings.hannHistory || [],   // 自分の班の履歴
       stores: {
         sales: arr(data.sales, true), dailyNightSales: arr(data.dailyNight, false),
         memos: arr(data.memos || {}, false),
@@ -619,8 +698,12 @@ const Backup = {
       if (pension.some(x => x.from === e.from)) skipped++; else { pension.push(e); written++; }
     }
     pension.sort((a, b) => a.from - b.from);
+    // 自分の班の履歴は、今まだ決めていない時だけ戻す
+    let hannHistory = current.settings.hannHistory || null;
+    const bh = Store.hannHistoryFromJson(root.appHannHistory);
+    if (bh) { if (!hannHistory) { hannHistory = bh; written++; } else skipped++; }
     const data = Object.assign({}, current, {
-      settings: Object.assign({}, current.settings, { pensionHistory: pension }),
+      settings: Object.assign({}, current.settings, { pensionHistory: pension, hannHistory }),
       sales: merge(current.sales, stores.sales, false),
       dailyNight: merge(current.dailyNight, stores.dailyNightSales, true),
       memos: merge(current.memos || {}, stores.memos, false),
@@ -799,5 +882,5 @@ const RevenueList = {
 
 if (typeof module !== 'undefined') module.exports = {
   iso, toEpoch, fromEpoch, addDays, dow, parseDate, YM, ymY, ymM, ymOf, atDay, monthLen, ymStr, parseYm,
-  Values, Holidays, DAILY_NIGHT, Shift, PaidLeave, Ledger, Salary, Pension, Store, Backup, RevenueList, Kousoku, dropOffKousoku
+  Values, Holidays, DAILY_NIGHT, Shift, PaidLeave, Ledger, ownHannHistory, Salary, Pension, Store, Backup, RevenueList, Kousoku, dropOffKousoku
 };
