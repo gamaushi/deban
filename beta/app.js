@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v94（2026/12/18）';
+const APP_VERSION = 'v95（2026/12/18）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -2131,7 +2131,8 @@ function confirmRevenueImport(rows) {
       if (x.kousoku != null && ck !== x.kousoku) st = '拘束追加'; else { st = '同じ'; on = false; }
     }
     else if (curRev) st = '上書き';
-    else if (Values.isPaid(cur) || Values.isAbsent(cur) || Values.norm(cur) === '公出消') { st = '注意'; on = false; }
+    // 休んだはずの日（有給・欠勤・公出消・出変休）に営収がある時は、入れ間違いか読み間違いなので、チェックを外して確かめてもらう（出変休は v95 から）
+    else if (Values.isPaid(cur) || Values.isAbsent(cur) || Values.norm(cur) === '公出消' || Values.isOff(cur)) { st = '注意'; on = false; }
     else st = '新規';
     // 期間外だけは取り込めない。出番日以外（出番変更・公出など）は、リストに載っていれば乗務した日なので取り込める
     return Object.assign({}, x, { cur, st, on, offDay, lock: x.out });
@@ -2155,9 +2156,10 @@ function confirmRevenueImport(rows) {
       <td style="white-space:nowrap;text-align:center">${dMonth(x.date)}/${dDay(x.date)}<br>(${WEEK[dow(x.date)]})${x.offDay && !x.out ? '<br><span style="font-size:11px;color:#C2670A">出番日以外</span>' : ''}</td>
       <td><input class="inp rvamt" data-i="${i}" inputmode="numeric" value="${x.amount === null ? '' : x.amount}" style="width:4.6em;text-align:right;padding:4px 3px"${x.lock ? ' disabled' : ''}></td>
       <td><input class="inp rvkou" data-i="${i}" value="${x.kousoku == null ? '' : Kousoku.fmt(x.kousoku)}" placeholder="--:--" style="width:3.4em;text-align:right;padding:4px 3px"${x.lock ? ' disabled' : ''}><div class="rvknow" data-i="${i}" data-cur="${esc(kStore()[x.date] || '')}"></div></td>
-      <td style="white-space:nowrap">${esc(x.cur ? shortValue(x.cur) : '－')}<br><b style="font-size:12px;color:${stCol[x.st]}">${x.st}</b></td></tr>`).join('')}
+      <td style="white-space:nowrap">${esc(x.cur ? (!dn && Values.isOff(x.cur) ? '出変休' : shortValue(x.cur)) : '－')}<br><b style="font-size:12px;color:${stCol[x.st]}">${x.st}</b></td></tr>`).join('')}
     </table></div><div id="rvSum" style="font-weight:700"></div>` +
     (notListed.length ? `<div style="background:#FFF4E5;border:1px solid #F0A03C;border-radius:8px;padding:6px 8px;font-size:13px">⚠️ <b>リストにない日に営収が入っています</b><br>${notListed.map(d => `${dMonth(d)}/${dDay(d)}(${WEEK[dow(d)]}) ${yen(Values.revenue(store[d]))}円`).join('<br>')}<br><span style="color:#666">入れ間違いでないか、カレンダーで確認してください（ここでは消しません）。リストの写真に写っていない行がないかも確認してください。</span></div>` : '') +
+    (items.some(x => x.st === '注意') ? `<div style="font-size:12px;color:#666">※「注意」は、休みを入れてある日（${dn ? '休・' : '出変休・'}有給・欠勤）です。本当に乗務した日なら、チェックを付けて取り込んでください。</div>` : '') +
     (items.some(x => x.offDay && !x.out) ? '<div style="font-size:12px;color:#666">※「出番日以外」は、出番日ではない日です。出番変更や公出で乗務した日なら、そのまま取り込んでください。</div>' : '') +
     (items.some(x => x.out) ? '<div style="font-size:12px;color:#666">※「期間外」の日付は、この期間の取り込みには入りません。</div>' : '');
   const sum = ov => {
