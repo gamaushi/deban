@@ -96,14 +96,12 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: var(--safe
 .cell.day { cursor: pointer; }
 .cell.day:active { filter: brightness(.93); }
 .cell.red::after { content: ""; position: absolute; inset: 0; border: 2.5px solid red; pointer-events: none; }
-/* 出変出（出番を移して乗務する・した、出番でない日）：中は白、班の色の太い枠（中抜き）。文字は枠の上に出す */
-.cell.mv { padding: 5px; }
-.cell.mv > * { position: relative; z-index: 1; }
-.cell.mv::before { content: ""; position: absolute; inset: 0; border: 8px solid var(--mv); pointer-events: none; z-index: 0; }
 .r1 { display: flex; align-items: center; width: 100%; line-height: 1.1; }
 .r1 .sp { flex: 1; }
 .dn { font-weight: 700; font-size: calc(21px * var(--k)); letter-spacing: -.5px; line-height: 1.1; padding: 1px 3px; border-radius: 999px; min-width: 1.25em; text-align: center; }
 .cell.clday { padding-top: 0; }
+.dn:not(.td):not(.hol) { padding-left: 0; padding-right: 0; }   /* 丸のない日は左右の余白をなくし、2桁の日付と天気がくっつかないようにする（v93） */
+.clday .dn.td { font-size: calc(18px * var(--k)); padding: 0 2px; }   /* 今日が締め日の時は丸を少し小さく（v93） */
 .clb { align-self: stretch; margin: 0 -2px 1px; background: #2B6CB0; color: #fff; font-size: calc(10px * var(--k)); font-weight: 700; text-align: center; line-height: 1.4; white-space: nowrap; }   /* 締め日の帯（v91） */
 .simple .dn { font-size: calc(22px * var(--k)); }
 .dn.su { color: var(--sun); } .dn.sa { color: var(--sat); }
@@ -363,7 +361,7 @@ table.rt th { background: var(--label-bg); text-align: center; }
 <div id="settingView" class="view" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <!-- ?v= は版の番号。更新するたびに sw.js の VERSION・app.js の APP_VERSION と同じ番号にそろえる（ブラウザが古い app.js を使い続けないように） -->
-<script src="logic.js?v=92"></script>
-<script src="app.js?v=92"></script>
+<script src="logic.js?v=93"></script>
+<script src="app.js?v=93"></script>
 </body>
 </html>
