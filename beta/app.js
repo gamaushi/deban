@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v100（2026/12/20）';
+const APP_VERSION = 'v101（2026/12/20）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -1516,6 +1516,12 @@ function curHannEntry() {
   return asc.filter(e => e.from <= t).pop() || asc[0];
 }
 const hannShort = d => `${dYear(d)}/${dMonth(d)}/${dDay(d)}`;
+/** 変わった日の入力を調べる。だめな時はその理由の文を返す（2025/1/1より前は計算しないので選べない） */
+function hannDateErr(d) {
+  if (!d) return '変わった日を選んでください';
+  if (d <= Shift.START) return `${jpDate(Shift.START)}以前の日は選べません（計算は${jpDate(Shift.START)}からのため）。ずっと前から今の班なら、「最初〜」の行の「訂正」で班を直してください。`;
+  return '';
+}
 /** 履歴を変えたあと、開いている画面を描き直す */
 function afterHannChange() { renderSetting(); setTimeout(hannDialog, 0); }
 /**
@@ -1549,14 +1555,14 @@ function addHannDialog() {
   openDialog({
     title: '異動した日を追加', onMount: ov => { dlg = ov; },
     body: `<div style="font-size:14px">① 変わった日</div>
-      <input type="date" id="haFrom" class="inp" style="max-width:200px" aria-label="変わった日">
+      <input type="date" id="haFrom" class="inp" style="max-width:200px" min="${addDays(Shift.START, 1)}" aria-label="変わった日">
       <div style="font-size:14px;margin-top:10px">② 新しい班</div>
       <select id="haSel" class="inp" style="max-width:200px" aria-label="新しい班"><option value="">班を選んでください</option>${HANNS.map(k => `<option value="${k}">${Shift.PATTERN_LABELS[k]}</option>`).join('')}</select>
       <div class="errtxt" id="haErr"></div>
       <div style="font-size:13px;color:#666">この日から新しい班で計算します。前の日までは今の班のままです。</div>`,
     buttons: [{ label: '戻る', onClick: () => { setTimeout(hannDialog, 0); } }, { label: '登録する', cls: '', onClick: () => {
       const d = parseDate(dlg.querySelector('#haFrom').value), hann = dlg.querySelector('#haSel').value, err = dlg.querySelector('#haErr');
-      if (!d || d <= Shift.START) { err.textContent = '変わった日を選んでください'; return false; }
+      const de = hannDateErr(d); if (de) { err.textContent = de; return false; }
       if (!hann) { err.textContent = '新しい班を選んでください'; return false; }
       addOwnHann(d, hann); afterHannChange();
     } }]
@@ -1569,7 +1575,7 @@ function editHannDialog(from) {
   const canDel = h && h.length > 1;
   openDialog({
     title: isStart ? '最初の班を訂正' : '班の履歴を訂正', onMount: ov => { dlg = ov; const del = ov.querySelector('#heDel'); if (del) del.style.marginRight = 'auto'; },
-    body: `${isStart ? '<div style="font-size:14px">最初に選んだ班が間違っていた時に直します。</div>' : `<div style="font-size:14px">変わった日</div><input type="date" id="heFrom" class="inp" style="max-width:200px" value="${from}" aria-label="変わった日">`}
+    body: `${isStart ? '<div style="font-size:14px">最初に選んだ班が間違っていた時に直します。</div>' : `<div style="font-size:14px">変わった日</div><input type="date" id="heFrom" class="inp" style="max-width:200px" min="${addDays(Shift.START, 1)}" value="${from}" aria-label="変わった日">`}
       <div style="font-size:14px;margin-top:10px">班</div>
       <select id="heSel" class="inp" style="max-width:200px" aria-label="班">${HANNS.map(k => `<option value="${k}"${k === e.hann ? ' selected' : ''}>${L(k)}</option>`).join('')}</select>
       <div class="errtxt" id="heErr"></div>`,
@@ -1588,7 +1594,7 @@ function editHannDialog(from) {
         return;
       }
       const d = parseDate(dlg.querySelector('#heFrom').value);
-      if (!d || d <= Shift.START) { dlg.querySelector('#heErr').textContent = '変わった日を選んでください'; return false; }
+      const de = hannDateErr(d); if (de) { dlg.querySelector('#heErr').textContent = de; return false; }
       const base = (data.settings.hannHistory || ownHist()).filter(x => x.from !== from);
       let list = base.filter(x => x.from !== d).concat([{ from: d, hann }]).sort((a, b) => a.from < b.from ? -1 : 1);
       list = list.filter((x, i) => i === 0 || x.hann !== list[i - 1].hann);
