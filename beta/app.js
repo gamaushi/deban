@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v100（2026/12/19）';
+const APP_VERSION = 'v100（2026/12/20）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -889,9 +889,9 @@ $('#patBtn').addEventListener('click', e => {
     b.addEventListener('click', () => { m.remove(); if (k !== pattern()) setPattern(k); });
     m.appendChild(b);
   }
-  // 一番下：自分の班を変える（異動・勤務の切り替え）。押し間違いがないよう、日付と班を選んで確認してから保存する
-  const ch = document.createElement('button'); ch.textContent = '⚙ 自分の班を変える…'; ch.style.cssText = 'background:#fff;color:var(--blue);font-weight:700';
-  ch.addEventListener('click', () => { m.remove(); changeOwnHannDialog(); });
+  // 一番下：自分の班（異動・訂正）。設定の「異動・訂正 ›」と同じ画面を開く
+  const ch = document.createElement('button'); ch.textContent = '⚙ 自分の班（異動・訂正）…'; ch.style.cssText = 'background:#fff;color:var(--blue);font-weight:700';
+  ch.addEventListener('click', () => { m.remove(); hannDialog(); });
   m.appendChild(ch);
   $('#top').appendChild(m);
   setTimeout(() => document.addEventListener('click', function off(ev) { if (!m.contains(ev.target)) m.remove(); document.removeEventListener('click', off); }), 0);
@@ -1496,55 +1496,95 @@ function otherDayDialog(d) {
 // ===== 自分の班（隔日）の履歴 =====
 const HANNS = ['1', '2', '3', '4', '5', DAILY_NIGHT];
 function hannCardHtml() {
-  const h = data.settings.hannHistory;
-  const asc = (h || ownHist()).slice().sort((a, b) => a.from < b.from ? -1 : 1);
-  const list = asc.slice().reverse();
-  const today = todayIso();
-  const curE = asc.filter(e => e.from <= today).pop() || asc[0];
-  const L = k => Shift.PATTERN_LABELS[k];
-  const fromTxt = e => e.from === Shift.START ? '最初から' : jpDate(e.from) + 'から';
-  // 履歴：新しい順。各行に［直す］（と2行以上なら［削除］）
-  const rows = list.map(e => `<div class="hrow" style="justify-content:space-between;border:1px solid #E2E8F0;border-radius:10px;padding:8px 10px;background:#fff">
-      <span style="display:flex;flex-direction:column;gap:2px"><span style="font-size:13px;color:#666">${fromTxt(e)}</span><b style="background:${Shift.PATTERN_COLORS[e.hann]};padding:2px 8px;border-radius:6px;align-self:flex-start">${L(e.hann)}</b></span>
-      <span class="hrow"><button class="btn line" data-hedit="${e.from}">直す</button>${h && list.length > 1 ? `<button class="btn ghost danger" data-hdel="${e.from}">削除</button>` : ''}</span></div>`).join('');
-  return `<div class="card" style="background:#FFF5FA"><h2>🚕 自分の班（勤務）</h2>
-    ${h ? '' : `<div style="font-size:13px;color:#C62828">まだ決めていません（今は${L(ownHist()[0].hann)}として計算しています）</div>`}
-    <div style="background:#fff;border:2px solid #E58BBD;border-radius:12px;padding:10px 14px;margin:6px 0">
-      <div style="font-size:12px;font-weight:700;color:#8A2A5E">いまの班</div>
-      <div style="font-size:28px;font-weight:700;line-height:1.3">${L(curE.hann)}</div>
-      <div style="font-size:13px;color:#666">${curE.from === Shift.START ? '最初からずっと' : fromTxt(curE)}</div>
+  const h = data.settings.hannHistory, cur = curHannEntry();
+  return `<div class="card" style="background:#FFF5FA">
+    <div class="hrow" style="justify-content:space-between;flex-wrap:nowrap">
+      <div style="display:flex;flex-direction:column;gap:4px;min-width:0">
+        <span style="white-space:nowrap"><b>🚕 自分の班</b>　<b style="background:${Shift.PATTERN_COLORS[cur.hann]};padding:2px 8px;border-radius:6px">${Shift.PATTERN_LABELS[cur.hann]}</b></span>
+        <span style="font-size:13px;color:#555">${cur.from === Shift.START ? '最初から' : hannShort(cur.from) + 'から'}</span>
+      </div>
+      <button class="btn ghost" id="hannOpen" style="white-space:nowrap;font-size:15px">異動・訂正 ›</button>
     </div>
-    <div style="font-size:13px;font-weight:700;color:#666;margin-top:6px">班の履歴</div>
-    <div style="display:flex;flex-direction:column;gap:6px">${rows}</div>
-    <div id="hannForm" style="display:none;border:2px solid var(--blue);border-radius:12px;padding:12px;margin-top:10px;background:#F5F9FD">
-      <div style="font-weight:700;color:var(--blue)">班が変わった日を登録</div>
-      <div style="font-size:14px;margin-top:8px">① 変わった日</div>
-      <input type="date" id="hannFrom" class="inp" style="max-width:200px" aria-label="変わった日">
-      <div style="font-size:14px;margin-top:8px">② 新しい班</div>
-      <select id="hannSel" class="inp" style="max-width:200px" aria-label="新しい班"><option value="">班を選んでください</option>${HANNS.map(k => `<option value="${k}">${L(k)}</option>`).join('')}</select>
-      <div class="errtxt" id="hannErr"></div>
-      <div style="font-size:13px;color:#666">この日から新しい班で計算します。前の日までは今の班のままです。</div>
-      <div class="hrow" style="margin-top:8px"><button class="btn line" id="hannCancel">やめる</button><button class="btn" id="hannAdd">登録する</button></div>
-    </div>
-    <div style="margin-top:10px"><button class="btn wide" id="hannOpen">＋ 班が変わった（異動・日勤/夜勤）</button></div>
-    <div style="font-size:13px;color:#666;margin-top:6px">変わった日より前は、前の班で出番・公出・有給を計算します。</div>
+    ${h ? '' : `<div style="font-size:13px;color:#C62828;margin-top:6px">まだ決めていません（今は${Shift.PATTERN_LABELS[cur.hann]}として計算しています）</div>`}
   </div>`;
 }
-/** 履歴の1行を［直す］：班（最初の行以外は日付も）を直す */
-function editHannDialog(from) {
-  const e = (data.settings.hannHistory || ownHist()).find(x => x.from === from); if (!e) return;
-  const isStart = from === Shift.START, L = k => Shift.PATTERN_LABELS[k]; let dlg = null;
+/** 履歴を古い順に */
+const hannAsc = () => (data.settings.hannHistory || ownHist()).slice().sort((a, b) => a.from < b.from ? -1 : 1);
+/** 今日の自分の班の行 */
+function curHannEntry() {
+  const asc = hannAsc(), t = todayIso();
+  return asc.filter(e => e.from <= t).pop() || asc[0];
+}
+const hannShort = d => `${dYear(d)}/${dMonth(d)}/${dDay(d)}`;
+/** 履歴を変えたあと、開いている画面を描き直す */
+function afterHannChange() { renderSetting(); setTimeout(hannDialog, 0); }
+/**
+ * 自分の班（異動・訂正）：設定の「異動・訂正 ›」と「▼」メニューから開く。
+ * 一番上に「＋ 異動した日を追加」、その下に履歴（新しい順。今日の班に「現在」）。行の「訂正 ›」で直す
+ */
+function hannDialog() {
+  const asc = hannAsc(), cur = curHannEntry(), L = k => Shift.PATTERN_LABELS[k];
+  const rows = asc.map((e, i) => {
+    const next = asc[i + 1];
+    const range = (e.from === Shift.START ? '最初' : hannShort(e.from)) + '〜' + (next ? hannShort(addDays(next.from, -1)) : '');
+    return `<div class="hrow" style="justify-content:space-between;flex-wrap:nowrap;padding:8px 2px;border-top:1px solid #EEF1F4">
+      <span style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${e === cur ? '<span style="font-size:12px;color:#fff;background:#C2185B;border-radius:6px;padding:1px 7px">現在</span>' : ''}<span>${range}</span><b style="background:${Shift.PATTERN_COLORS[e.hann]};padding:1px 8px;border-radius:6px">${L(e.hann)}</b></span>
+      <button class="btn ghost" data-hedit="${e.from}" style="white-space:nowrap">訂正 ›</button></div>`;
+  }).reverse().join('');
   openDialog({
-    title: isStart ? '最初の班を直す' : '班の履歴を直す', onMount: ov => { dlg = ov; },
-    body: `${isStart ? '<div style="font-size:14px">最初に選んだ班が間違っていた時に直します。</div>' : `<div style="font-size:14px;margin-top:4px">変わった日</div><input type="date" id="heFrom" class="inp" style="max-width:200px" value="${from}" aria-label="変わった日">`}
-      <div style="font-size:14px;margin-top:8px">班</div>
+    title: '自分の班（異動・訂正）',
+    body: `<button class="btn ghost" id="hdAdd" style="display:block;width:100%;text-align:left;padding:10px 2px;font-size:15px">＋ 異動した日を追加</button>
+      ${rows}
+      <div style="font-size:13px;color:#666;margin-top:10px">変わった日より前は、前の班で出番・公出・有給を計算します。</div>`,
+    buttons: [{ label: '閉じる', cls: '' }],
+    onMount: (ov, close) => {
+      ov.querySelector('#hdAdd').onclick = () => { close(); setTimeout(addHannDialog, 0); };
+      ov.querySelectorAll('[data-hedit]').forEach(b => b.onclick = () => { close(); setTimeout(() => editHannDialog(b.dataset.hedit), 0); });
+    }
+  });
+}
+/** 異動した日を追加：変わった日と新しい班を選ぶ */
+function addHannDialog() {
+  let dlg = null;
+  openDialog({
+    title: '異動した日を追加', onMount: ov => { dlg = ov; },
+    body: `<div style="font-size:14px">① 変わった日</div>
+      <input type="date" id="haFrom" class="inp" style="max-width:200px" aria-label="変わった日">
+      <div style="font-size:14px;margin-top:10px">② 新しい班</div>
+      <select id="haSel" class="inp" style="max-width:200px" aria-label="新しい班"><option value="">班を選んでください</option>${HANNS.map(k => `<option value="${k}">${Shift.PATTERN_LABELS[k]}</option>`).join('')}</select>
+      <div class="errtxt" id="haErr"></div>
+      <div style="font-size:13px;color:#666">この日から新しい班で計算します。前の日までは今の班のままです。</div>`,
+    buttons: [{ label: '戻る', onClick: () => { setTimeout(hannDialog, 0); } }, { label: '登録する', cls: '', onClick: () => {
+      const d = parseDate(dlg.querySelector('#haFrom').value), hann = dlg.querySelector('#haSel').value, err = dlg.querySelector('#haErr');
+      if (!d || d <= Shift.START) { err.textContent = '変わった日を選んでください'; return false; }
+      if (!hann) { err.textContent = '新しい班を選んでください'; return false; }
+      addOwnHann(d, hann); afterHannChange();
+    } }]
+  });
+}
+/** 履歴の1行を訂正：班（最初の行以外は日付も）を直す。2行以上ある時は削除もできる */
+function editHannDialog(from) {
+  const e = hannAsc().find(x => x.from === from); if (!e) return;
+  const h = data.settings.hannHistory, isStart = from === Shift.START, L = k => Shift.PATTERN_LABELS[k]; let dlg = null;
+  const canDel = h && h.length > 1;
+  openDialog({
+    title: isStart ? '最初の班を訂正' : '班の履歴を訂正', onMount: ov => { dlg = ov; const del = ov.querySelector('#heDel'); if (del) del.style.marginRight = 'auto'; },
+    body: `${isStart ? '<div style="font-size:14px">最初に選んだ班が間違っていた時に直します。</div>' : `<div style="font-size:14px">変わった日</div><input type="date" id="heFrom" class="inp" style="max-width:200px" value="${from}" aria-label="変わった日">`}
+      <div style="font-size:14px;margin-top:10px">班</div>
       <select id="heSel" class="inp" style="max-width:200px" aria-label="班">${HANNS.map(k => `<option value="${k}"${k === e.hann ? ' selected' : ''}>${L(k)}</option>`).join('')}</select>
       <div class="errtxt" id="heErr"></div>`,
-    buttons: [{ label: 'やめる' }, { label: '直す', cls: '', onClick: () => {
+    buttons: (canDel ? [{ label: 'この行を削除', cls: 'ghost danger', id: 'heDel', onClick: () => {
+      setTimeout(() => confirmDialog('この行を削除しますか？', `${isStart ? '最初' : hannShort(from)}からの${L(e.hann)}を履歴から消します。`, '削除', () => {
+        const rest = data.settings.hannHistory.filter(x => x.from !== from);
+        // 一番古い行を消した時は、残りの一番古い行を「最初から」にする
+        if (rest.length && rest[0].from > Shift.START && !rest.some(x => x.from <= Shift.START)) rest[0] = { from: Shift.START, hann: rest[0].hann };
+        setHannHistory(rest); afterHannChange();
+      }), 0);
+    } }] : []).concat([{ label: '戻る', onClick: () => { setTimeout(hannDialog, 0); } }, { label: '訂正する', cls: '', onClick: () => {
       const hann = dlg.querySelector('#heSel').value;
       if (isStart) {
-        if (hann === e.hann) return;
-        setTimeout(() => confirmDialog('最初の班を直しますか？', startFixMsg(hann), '直す', () => { addOwnHann(Shift.START, hann); renderSetting(); }), 0);
+        if (hann === e.hann) { setTimeout(hannDialog, 0); return; }
+        setTimeout(() => confirmDialog('最初の班を訂正しますか？', startFixMsg(hann), '訂正する', () => { addOwnHann(Shift.START, hann); afterHannChange(); }), 0);
         return;
       }
       const d = parseDate(dlg.querySelector('#heFrom').value);
@@ -1552,8 +1592,8 @@ function editHannDialog(from) {
       const base = (data.settings.hannHistory || ownHist()).filter(x => x.from !== from);
       let list = base.filter(x => x.from !== d).concat([{ from: d, hann }]).sort((a, b) => a.from < b.from ? -1 : 1);
       list = list.filter((x, i) => i === 0 || x.hann !== list[i - 1].hann);
-      setHannHistory(list); toast(`${jpDate(d)}から${L(hann)}に直しました`); renderSetting();
-    } }]
+      setHannHistory(list); toast(`${jpDate(d)}から${L(hann)}に訂正しました`); afterHannChange();
+    } }])
   });
 }
 function setHannHistory(list) {
@@ -1582,65 +1622,8 @@ function startFixMsg(hann) {
   const later = (data.settings.hannHistory || ownHist()).filter(e => e.from > Shift.START);
   return `最初の班を${Shift.PATTERN_LABELS[hann]}に直します。` + (later.length ? '異動した日からの班はそのままです。' : 'これまでの全部の期間が、この班で計算し直されます。');
 }
-/** 異動の履歴があるか（最初の班のほかに、日付を指定した班があるか） */
-const hasHannTransfer = () => (data.settings.hannHistory || ownHist()).some(e => e.from > Shift.START);
-/**
- * 「いつから」の選び方：日付を指定／最初から（最初の班を直す）。p は id の頭に付ける文字。
- * autoStart のとき、初期値は異動の履歴がなければ「最初から」（班の選び間違いを直すことが多いため）、あれば「日付を指定」（v82）。
- * 設定画面の「＋ 追加」は異動を足す所なので、いつも「日付を指定」
- */
-function whenHtml(p, init, autoStart) {
-  const start = !!autoStart && !hasHannTransfer();
-  return `<div style="font-size:14px;margin-top:6px">いつから</div>
-    <label class="radio" style="display:flex;align-items:center;gap:6px;margin:4px 0"><input type="radio" name="${p}When" value="date"${start ? '' : ' checked'}>日付を指定（異動した日から）</label>
-    <div style="margin-left:26px"><input type="date" id="${p}From" class="inp" style="max-width:170px" value="${init || ''}" aria-label="異動した日"${start ? ' disabled' : ''}></div>
-    <label class="radio" style="display:flex;align-items:center;gap:6px;margin:4px 0"><input type="radio" name="${p}When" value="start"${start ? ' checked' : ''}>最初から（最初の班を直す）</label>`;
-}
-function bindWhen(root, p) {
-  const f = root.querySelector('#' + p + 'From');
-  root.querySelectorAll(`input[name="${p}When"]`).forEach(r => r.addEventListener('change', () => { f.disabled = r.value === 'start' && r.checked; }));
-}
-/** 選んだ「いつから」：Shift.START（最初から）、日付、または null（日付が未選択） */
-function readWhen(root, p) {
-  if (root.querySelector(`input[name="${p}When"]:checked`).value === 'start') return Shift.START;
-  const d = parseDate(root.querySelector('#' + p + 'From').value);
-  return d && d > Shift.START ? d : null;
-}
-/** 「▼」メニューの「自分の班を変える…」：いつから・どの班かを選び、確認してから保存する */
-function changeOwnHannDialog() {
-  const cur = ownHann(todayIso()); let dlg = null;
-  openDialog({
-    title: '自分の班を変える', onMount: ov => { dlg = ov; bindWhen(ov, 'oh'); },
-    body: `<div style="font-size:14px">今の自分：<b>${esc(ownLabel())}</b></div>
-      <div class="hrow" style="flex-wrap:wrap;margin-top:8px"><label style="font-size:14px">班</label><select id="ohSel" class="inp" style="max-width:150px" aria-label="班">${HANNS.map(k => `<option value="${k}"${k === cur ? ' selected' : ''}>${Shift.PATTERN_LABELS[k]}</option>`).join('')}</select></div>
-      ${whenHtml('oh', todayIso(), true)}
-      <div class="errtxt" id="ohErr"></div>
-      <div style="font-size:13px;color:#666;margin-top:6px">※ 異動した時は「日付を指定」で異動した日を選びます。その日より前は前の班のままです。<br>※ 最初に選んだ班が間違っていた時は「最初から」を選びます。<br>※ 履歴の確認・削除は設定画面の「自分の班」でできます。</div>`,
-    buttons: [{ label: 'キャンセル' }, { label: '変更する', cls: '', onClick: () => {
-      const from = readWhen(dlg, 'oh'), hann = dlg.querySelector('#ohSel').value;
-      if (!from) { dlg.querySelector('#ohErr').textContent = '異動した日を選んでください'; return false; }
-      const msg = from === Shift.START ? startFixMsg(hann) : `${jpDate(from)}から${Shift.PATTERN_LABELS[hann]}にします。その日より前は前の班のままです。`;
-      setTimeout(() => confirmDialog('自分の班を変えますか？', msg + (from === Shift.START && !hasHannTransfer() ? '' : '出番日・公出・有給の判定がこの班で計算し直されます。'), '変更する', () => addOwnHann(from, hann)), 0);
-    } }]
-  });
-}
 function bindHannCard(v) {
-  const form = v.querySelector('#hannForm'), open = v.querySelector('#hannOpen');
-  open.onclick = () => { form.style.display = ''; open.parentElement.style.display = 'none'; v.querySelector('#hannFrom').focus(); };
-  v.querySelector('#hannCancel').onclick = () => { form.style.display = 'none'; open.parentElement.style.display = ''; v.querySelector('#hannErr').textContent = ''; };
-  v.querySelector('#hannAdd').onclick = () => {
-    const d = parseDate(v.querySelector('#hannFrom').value), hann = v.querySelector('#hannSel').value, err = v.querySelector('#hannErr');
-    if (!d || d <= Shift.START) { err.textContent = '変わった日を選んでください'; return; }
-    if (!hann) { err.textContent = '新しい班を選んでください'; return; }
-    addOwnHann(d, hann); renderSetting();
-  };
-  v.querySelectorAll('[data-hedit]').forEach(b => b.onclick = () => editHannDialog(b.dataset.hedit));
-  v.querySelectorAll('[data-hdel]').forEach(b => b.onclick = () => {
-    const rest = data.settings.hannHistory.filter(e => e.from !== b.dataset.hdel);
-    // 一番古い行を消した時は、残りの一番古い行を「最初から」にする
-    if (rest.length && rest[0].from > Shift.START && !rest.some(e => e.from <= Shift.START)) rest[0] = { from: Shift.START, hann: rest[0].hann };
-    setHannHistory(rest); renderSetting();
-  });
+  v.querySelector('#hannOpen').onclick = hannDialog;
 }
 /**
  * 自分の班をまだ決めていない時（v58で追加）は、最初に一度だけ聞く。
@@ -1675,7 +1658,7 @@ function askOwnHann(then) {
       body: `<div class="hrow" style="flex-wrap:wrap"><label style="font-size:14px">${L(now)}になった日</label><input type="date" id="ohFrom2" class="inp" style="max-width:170px" aria-label="${L(now)}になった日"></div>
         <div style="font-size:14px;margin-top:6px">その前の班</div><div class="wbtns" style="margin-top:4px">${btns('op', null, now)}</div>
         <div class="errtxt" id="ohErr"></div>
-        <div style="font-size:13px;color:#666;margin-top:6px">※ 2回以上変わった人は、あとで設定画面の「🚕 自分の班（勤務）」で追加してください。</div>`,
+        <div style="font-size:13px;color:#666;margin-top:6px">※ 2回以上変わった人は、あとで設定画面の「🚕 自分の班」の「異動・訂正」で追加してください。</div>`,
       dismissable: false,
       onMount: ov => ov.querySelectorAll('[data-op]').forEach(b => b.onclick = () => {
         prev = b.dataset.op; ov.querySelectorAll('[data-op]').forEach(x => { x.style.fontWeight = x === b ? '700' : ''; x.style.outline = x === b ? '3px solid #1F6FC5' : ''; });
@@ -1751,7 +1734,7 @@ function renderSetting() {
       <li><b>入力</b>　日付をタップ → 営収の金額を入れて「保存」。出・休・有給・欠勤・出変出は、ボタンを押すだけで記録されます。</li>
       <li><b>マスの色（自分の班）</b>　班の色＝乗務する日（出番日・出変出）、白＝乗務しない日（出番でない日・休んだ日）。休んだ理由はラベルの色で見分けます（出変休＝灰色、有給＝緑、欠勤＝赤、公出消＝オレンジ）。</li>
       <li><b>出番変更（隔日）</b>　乗務する先の日（出番でない日）に「出変出」、移す前の出番日に「出変休」を入れます（2つで1組）。締め日をまたいで移すと、その期間の合計日数と公出の数が変わります。出・有給・欠勤・出変休は出番日だけ、出変出は出番でない日だけに入れられます。「出」は、乗務する（した）出番日で営収がまだの日に使います。</li>
-      <li><b>自分の班</b>　出番日・公出・有給の判定は、設定の「自分の班（勤務）」で行います。上の「▼」でほかの班を選ぶと、その班の予定を見られます（入力・集計は自分の班のまま）。異動や、隔日と日勤・夜勤の切り替えがあったら、設定で「この日から◯班（日勤・夜勤）」を追加します。有給残は隔日と日勤・夜勤を通して数えます。</li>
+      <li><b>自分の班</b>　出番日・公出・有給の判定は、設定の「自分の班」で行います。上の「▼」でほかの班を選ぶと、その班の予定を見られます（入力・集計は自分の班のまま）。異動や、隔日と日勤・夜勤の切り替えがあったら、設定の「自分の班」の「異動・訂正」で「異動した日を追加」します。有給残は隔日と日勤・夜勤を通して数えます。</li>
       <li><b>メモ</b>　入力画面の一番下に書き、「保存」で保存します。メモがある日は <b style="color:#7B1FA2">㋱</b> が付きます。</li>
       <li><b>色と印</b>　濃い紫＝営収あり、薄い赤＝有給、赤＝欠勤、赤枠＝残っている公出、㊒＝有給の付与日。</li>
       <li><b>締め期間</b>　前月19日〜当月18日（「締め日」の帯が付いた日が締め日）。上の年月をタップすると、好きな月へ移動できます。</li>
