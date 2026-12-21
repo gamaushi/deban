@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v102（2026/12/21）';
+const APP_VERSION = 'v103（2026/12/21）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -532,7 +532,8 @@ function summaryHtml(s, p) {
 
 const HOME_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>';
 function monthInner(ym) {
-  const led = ledger(), p = pattern(), simple = simpleMode;   // 隔日にも簡易表示（v102）
+  const led = ledger(), p = pattern(), simple = simpleMode;   // 隔日にも簡易表示（v102）：集計を隠す
+  const cellSimple = simple && p === DAILY_NIGHT;   // マスの中を簡単にするのは日勤・夜勤だけ。隔日はマスの中はそのまま（v103）
   const other = otherView();
   const red = other ? new Set() : union(led.publicDutyDates(ym), led.publicDutyDates(ym + 1));
   const marks = led.allGrantMarks, today = todayIso();
@@ -540,9 +541,9 @@ function monthInner(ym) {
   let g = '';
   for (let i = 0; i < rows * 7; i++) {
     const day = i - offset + 1;
-    g += (day >= 1 && day <= len) ? cellHtml(atDay(ym, day), led, red, marks, today, simple, other) : '<div class="cell"></div>';
+    g += (day >= 1 && day <= len) ? cellHtml(atDay(ym, day), led, red, marks, today, cellSimple, other) : '<div class="cell"></div>';
   }
-  const grid = `<div class="grid${simple ? ' simple' : ''}">${g}</div>`;
+  const grid = `<div class="grid${cellSimple ? ' simple' : ''}">${g}</div>`;
   return (ym === ymNow()
     ? `<div class="nowbox"><div class="mtitle now">${ymJp(ym)}<span class="nowtag">今月</span></div>${grid}</div>`
     : `<div class="monbox"><div class="mtitle other">${ymJp(ym)}<button class="homebtn" data-home aria-label="今月へ戻る">${HOME_SVG}</button></div>${grid}</div>`) +
