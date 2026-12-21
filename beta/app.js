@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v101（2026/12/20）';
+const APP_VERSION = 'v102（2026/12/21）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -406,11 +406,13 @@ function cellHtml(d, led, red, marks, today, simple, other) {
   // 簡易表示（人に送る用）は「出番か休みか」だけ：出番＝同じ色、休み（休・有給・欠勤・公出消）＝白
   const n = Values.norm(value);
   const work = Values.isRevenue(value) || n === '出' || n === '出変出';
-  const off = n === '休' || n === '休み' || n === '欠勤' || Values.isPaid(value) || n === '公出消';
+  const off = n === '休' || n === '休み' || n === '欠勤' || Values.isPaid(value) || n === '公出消' || Values.isOff(value || '');   // 出変休も休み
   // 出番を移して乗務した日（出番でない日に営収・出）：ラベルが金額に変わっても分かるよう、班（2段目）の横に「変」を付ける（v89。v90 で日付の横から移した：天気が隠れるため）
   const movedMark = !dn && !simple && !other && !otherView() && !isOwnShift(d) && (Values.isRevenue(value) || n === '出');
   const bg = simple
-    ? (dn ? (work ? 'var(--dn-work)' : '#fff') : ((isOwnShift(d) && !off) || work ? Shift.PATTERN_COLORS[ownHann(d)] : '#fff'))
+    ? (dn ? (work ? 'var(--dn-work)' : '#fff')
+      : otherView() ? (Shift.isShiftDay(d, p) ? Shift.PATTERN_COLORS[p] : '#fff')   // ほかの班の予定：その班の出番日だけ色（v102）
+      : ((isOwnShift(d) && !off) || work ? Shift.PATTERN_COLORS[ownHann(d)] : '#fff'))
     : dn ? (labelColors(d, value, true) ? '#fff' : (valueColor(value, true) || '#fff')) :   // 日勤・夜勤も乗務しない日（有給・欠勤・公出消）は白（v88）
       (!otherView() ? ownBg(d, value) : (Shift.isShiftDay(d, p) ? Shift.PATTERN_COLORS[p] : '#fff'));
   const dnCls = ['dn', hol ? 'hol' : '', d === today ? 'td' : '', w === 0 ? 'su' : '', w === 6 ? 'sa' : ''].join(' ');
@@ -530,7 +532,7 @@ function summaryHtml(s, p) {
 
 const HOME_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>';
 function monthInner(ym) {
-  const led = ledger(), p = pattern(), simple = p === DAILY_NIGHT && simpleMode;
+  const led = ledger(), p = pattern(), simple = simpleMode;   // 隔日にも簡易表示（v102）
   const other = otherView();
   const red = other ? new Set() : union(led.publicDutyDates(ym), led.publicDutyDates(ym + 1));
   const marks = led.allGrantMarks, today = todayIso();
@@ -867,7 +869,7 @@ window.addEventListener('scroll', () => {
 function renderHeader() {
   const p = pattern(), dn = p === DAILY_NIGHT;
   const pb = $('#patBtn'); pb.textContent = `${Shift.PATTERN_LABELS[p] || p} ▼`; pb.style.background = Shift.PATTERN_COLORS[p] || '#fff';
-  const sw = $('#modeSw'); sw.hidden = !dn;
+  const sw = $('#modeSw'); sw.hidden = false;   // 隔日でも詳細／簡易を切り替える（v102）
   // 自分の班以外を表示している時は、予定を見ているだけだと分かる帯を出す
   let band = $('#viewBand');
   const vm = viewMode();
