@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v104（2026/12/22）';
+const APP_VERSION = 'v105（2026/12/22）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -398,8 +398,8 @@ function labelColors(d, value, dn) {
   return null;
 }
 const union = (a, b) => new Set([...a, ...b]);
-/** 設定の「表示」：マスに出すもの（wx＝天気予報、drv＝出番班、duty＝当直）。初めは全部出す。外したものだけ settings.hide に入れる（v104） */
-const DISP_ITEMS = [['wx', '天気予報'], ['drv', '出番班'], ['duty', '当直']];
+/** 設定の「表示」：マスに出すもの（wx＝天気予報、drv＝出番班、duty＝当直、rev＝営収の金額と「変」、mark＝㋱㊒）。初めは全部出す。外したものだけ settings.hide に入れる（v104） */
+const DISP_ITEMS = [['wx', '天気予報'], ['drv', '出番班'], ['duty', '当直'], ['rev', '営収（変も）'], ['mark', '㋱㊒']];   // rev・mark は v105
 const showOpt = k => !(data.settings.hide || {})[k];
 
 function cellHtml(d, led, red, marks, today, simple, other) {
@@ -427,14 +427,15 @@ function cellHtml(d, led, red, marks, today, simple, other) {
     `<div class="r1"><span class="${dnCls}">${dDay(d)}</span><span class="sp"></span>` +
     (wxIcon ? `<span class="wx">${wxIcon}</span>` : '') + '</div>';
   if (simple) return h + '</div>';   // 金額・有給・欠勤などの文字は出さない
-  const vbg = dn ? 'rgba(255,255,255,.13)' : (valueColor(value, false) || '#fff');
+  const hideRev = !showOpt('rev') && Values.isRevenue(value);   // 営収を出さない設定：金額の欄は空の白にする（v105）
+  const vbg = dn ? 'rgba(255,255,255,.13)' : hideRev ? '#fff' : (valueColor(value, false) || '#fff');
   const lc = other ? null : labelColors(d, value, dn);
   const vst = lc ? `background:${lc[0]};color:${lc[1]};font-weight:700` : `background:${vbg}`;
   const memo = other ? '' : (data.memos || {})[d];
   if (other) marks = new Map();
   // ㊒（有給付与日）は乗務の班の後ろに付ける
-  h += `<div class="drv">${showOpt('drv') ? Shift.workingDrivers(d) : ''}${movedMark ? '<span class="hvm" title="出番を移して乗務した日（出変出）">変</span>' : ''}${marks.has(d) ? '<span class="gm">㊒</span>' : ''}</div><div class="duty">${showOpt('duty') ? Shift.dutyOfficer(d) : ''}${memo ? '<span class="mm" title="メモあり">㋱</span>' : ''}</div>` +
-    `<div class="val${Values.isRevenue(value) ? ' rev' : ''}" style="${vst}${other ? ';visibility:hidden' : ''}">${esc(dayLabel(d, value, p))}</div></div>`;
+  h += `<div class="drv">${showOpt('drv') ? Shift.workingDrivers(d) : ''}${movedMark && showOpt('rev') ? '<span class="hvm" title="出番を移して乗務した日（出変出）">変</span>' : ''}${marks.has(d) && showOpt('mark') ? '<span class="gm">㊒</span>' : ''}</div><div class="duty">${showOpt('duty') ? Shift.dutyOfficer(d) : ''}${memo && showOpt('mark') ? '<span class="mm" title="メモあり">㋱</span>' : ''}</div>` +
+    `<div class="val${Values.isRevenue(value) && !hideRev ? ' rev' : ''}" style="${vst}${other ? ';visibility:hidden' : ''}">${hideRev ? '' : esc(dayLabel(d, value, p))}</div></div>`;
   return h;
 }
 
