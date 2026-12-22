@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v108（2026/12/22）';
+const APP_VERSION = 'v109（2026/12/22）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -399,7 +399,8 @@ function labelColors(d, value, dn) {
 }
 const union = (a, b) => new Set([...a, ...b]);
 /** 設定の「表示」：マスに出すもの（wx＝天気予報、drv＝出番班、duty＝当直、rev＝営収の金額、hen＝「変」、mark＝㋱㊒）。初めは全部出す。外したものだけ settings.hide に入れる（v104） */
-const DISP_ITEMS = [['wx', '天気予報'], ['drv', '出番班'], ['duty', '当直'], ['rev', '営収'], ['hen', '変'], ['mark', '㋱㊒'],   // rev・mark は v105、変を営収から分けたのは v108
+const DISP_ITEMS = [['wx', '天気予報'], ['drv', '出番班'], ['duty', '当直'], ['rev', '営収'], ['hen', '<span class="hvm">変</span>'],   // 変はカレンダーと同じ印で見せる（v109）
+  ['mark', '㋱㊒'],   // rev・mark は v105、変を営収から分けたのは v108
   ['sp', '期間情報'], ['sc', '回数集計'], ['sk', '拘束集計'], ['ss', '営収集計']];   // カレンダーの下の集計。画面と同じ順（v106、拘束集計は v107）
 const showOpt = k => !(data.settings.hide || {})[k];
 
@@ -1744,6 +1745,7 @@ function renderSetting() {
     </div>
     <div class="card"><h2>👁 表示</h2>
       <div style="font-size:14px">カレンダーのマスに出すものを選びます。チェックを外すと表示されません。</div>
+      <label class="disp all"><input type="checkbox" id="dispAll">全て</label>
       ${DISP_ITEMS.map(([k, t]) => `<label class="disp"><input type="checkbox" data-disp="${k}" ${showOpt(k) ? 'checked' : ''}>${t}</label>`).join('')}
     </div>
     <div class="card"><h2>🌤 天気</h2>
@@ -1771,7 +1773,15 @@ function renderSetting() {
   v.querySelector('#hire').addEventListener('change', e => { const d = parseDate(e.target.value); if (d) { update(Object.assign({}, data, { hireDate: d })); renderSetting(); } });
   const hc = v.querySelector('#hireClr'); if (hc) hc.onclick = () => { update(Object.assign({}, data, { hireDate: null })); renderSetting(); };
   bindHannCard(v);
-  v.querySelectorAll('[data-disp]').forEach(c => c.addEventListener('change', () => updateSettings(st => Object.assign(st, { hide: Object.assign({}, st.hide, { [c.dataset.disp]: !c.checked }) }))));
+  // 「全て」：全部に入っていればチェック、一部だけなら「－」（v109）
+  const dAll = v.querySelector('#dispAll'), dBoxes = [...v.querySelectorAll('[data-disp]')];
+  const syncAll = () => { const n = dBoxes.filter(c => c.checked).length; dAll.checked = n === dBoxes.length; dAll.indeterminate = n > 0 && n < dBoxes.length; };
+  syncAll();
+  dBoxes.forEach(c => c.addEventListener('change', () => { syncAll(); updateSettings(st => Object.assign(st, { hide: Object.assign({}, st.hide, { [c.dataset.disp]: !c.checked }) })); }));
+  dAll.addEventListener('change', () => {
+    const on = dAll.checked; dBoxes.forEach(c => { c.checked = on; }); syncAll();
+    updateSettings(st => Object.assign(st, { hide: on ? {} : Object.fromEntries(DISP_ITEMS.map(([k]) => [k, true])) }));
+  });
   const br = v.querySelector('#betaReload');
   if (br) br.onclick = () => confirmDialog('本番のデータで入れ直しますか？', '試験版で入れたデータは消えて、本番のカレンダーと同じになります。本番のデータは変わりません。', '入れ直す', () => {
     const t = lsGet('deban_data');
