@@ -111,6 +111,8 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: var(--safe
 .wx { font-size: calc(15px * var(--k)); line-height: 1; }
 .drv { font-size: calc(13px * var(--k)); font-weight: 500; color: #333; line-height: 1.1; white-space: nowrap; }
 .duty { font-size: calc(11px * var(--k)); line-height: 1.1; white-space: nowrap; }
+.disp { display: flex; align-items: center; gap: 10px; font-size: 16px; padding: 6px 0; }
+.disp input { width: 22px; height: 22px; margin: 0; accent-color: #2196F3; }
 .duty .mm { color: #7B1FA2; font-weight: 700; margin-left: 2px; }
 textarea.memo { resize: vertical; min-height: 3em; font-size: 16px; line-height: 1.4; }
 textarea.memo::placeholder, #rev::placeholder { color: #BBB; }
@@ -361,7 +363,7 @@ table.rt th { background: var(--label-bg); text-align: center; }
 <div id="settingView" class="view" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <!-- ?v= は版の番号。更新するたびに sw.js の VERSION・app.js の APP_VERSION と同じ番号にそろえる（ブラウザが古い app.js を使い続けないように） -->
-<script src="logic.js?v=103"></script>
-<script src="app.js?v=103"></script>
+<script src="logic.js?v=104"></script>
+<script src="app.js?v=104"></script>
 </body>
 </html>
