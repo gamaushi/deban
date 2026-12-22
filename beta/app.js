@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v106（2026/12/22）';
+const APP_VERSION = 'v107（2026/12/22）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -400,7 +400,7 @@ function labelColors(d, value, dn) {
 const union = (a, b) => new Set([...a, ...b]);
 /** 設定の「表示」：マスに出すもの（wx＝天気予報、drv＝出番班、duty＝当直、rev＝営収の金額と「変」、mark＝㋱㊒）。初めは全部出す。外したものだけ settings.hide に入れる（v104） */
 const DISP_ITEMS = [['wx', '天気予報'], ['drv', '出番班'], ['duty', '当直'], ['rev', '営収（変も）'], ['mark', '㋱㊒'],   // rev・mark は v105
-  ['sp', '期間情報'], ['sc', '回数集計'], ['ss', '営収集計']];   // カレンダーの下の集計（v106）
+  ['sp', '期間情報'], ['sc', '回数集計'], ['sk', '拘束集計'], ['ss', '営収集計']];   // カレンダーの下の集計。画面と同じ順（v106、拘束集計は v107）
 const showOpt = k => !(data.settings.hide || {})[k];
 
 function cellHtml(d, led, red, marks, today, simple, other) {
@@ -534,7 +534,7 @@ function summaryHtml(s, p) {
   r3.push(`<div class="sbtns"><button class="salbtn" data-sal="${s.ym}"><span class="ic">💴</span>給料計算</button><button class="salbtn rvbtn" data-rv="${s.ym}"><span class="ic">📷</span>営収取込</button><a class="salbtn nkbtn" href="${NOKIN_URL}"><span class="ic">${CALC_SVG}</span>納金電卓</a></div>`);
   const rk = kousokuItems(s, p);
   // 設定の「表示」で外した集計は出さない（v106）。全部外れたら枠ごと出さない
-  const rows = (showOpt('sp') ? row('期間情報', r1) : '') + (showOpt('sc') ? row('回数集計', r2) : '') + (rk ? row('拘束集計', rk) : '') + (showOpt('ss') ? row('営収集計', r3) : '');
+  const rows = (showOpt('sp') ? row('期間情報', r1) : '') + (showOpt('sc') ? row('回数集計', r2) : '') + (rk && showOpt('sk') ? row('拘束集計', rk) : '') + (showOpt('ss') ? row('営収集計', r3) : '');
   return rows ? `<div class="sum">${rows}</div>` : '';
 }
 
