@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v105（2026/12/22）';
+const APP_VERSION = 'v106（2026/12/22）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -399,7 +399,8 @@ function labelColors(d, value, dn) {
 }
 const union = (a, b) => new Set([...a, ...b]);
 /** 設定の「表示」：マスに出すもの（wx＝天気予報、drv＝出番班、duty＝当直、rev＝営収の金額と「変」、mark＝㋱㊒）。初めは全部出す。外したものだけ settings.hide に入れる（v104） */
-const DISP_ITEMS = [['wx', '天気予報'], ['drv', '出番班'], ['duty', '当直'], ['rev', '営収（変も）'], ['mark', '㋱㊒']];   // rev・mark は v105
+const DISP_ITEMS = [['wx', '天気予報'], ['drv', '出番班'], ['duty', '当直'], ['rev', '営収（変も）'], ['mark', '㋱㊒'],   // rev・mark は v105
+  ['sp', '期間情報'], ['sc', '回数集計'], ['ss', '営収集計']];   // カレンダーの下の集計（v106）
 const showOpt = k => !(data.settings.hide || {})[k];
 
 function cellHtml(d, led, red, marks, today, simple, other) {
@@ -428,6 +429,7 @@ function cellHtml(d, led, red, marks, today, simple, other) {
     (wxIcon ? `<span class="wx">${wxIcon}</span>` : '') + '</div>';
   if (simple) return h + '</div>';   // 金額・有給・欠勤などの文字は出さない
   const hideRev = !showOpt('rev') && Values.isRevenue(value);   // 営収を出さない設定：金額の欄は空の白にする（v105）
+  const hideBox = !showOpt('rev') && (hideRev || !dayLabel(d, value, p));   // 営収を出さない時は、文字のない入力欄も隠す（ラベルのある日は残す。v106）
   const vbg = dn ? 'rgba(255,255,255,.13)' : hideRev ? '#fff' : (valueColor(value, false) || '#fff');
   const lc = other ? null : labelColors(d, value, dn);
   const vst = lc ? `background:${lc[0]};color:${lc[1]};font-weight:700` : `background:${vbg}`;
@@ -435,7 +437,7 @@ function cellHtml(d, led, red, marks, today, simple, other) {
   if (other) marks = new Map();
   // ㊒（有給付与日）は乗務の班の後ろに付ける
   h += `<div class="drv">${showOpt('drv') ? Shift.workingDrivers(d) : ''}${movedMark && showOpt('rev') ? '<span class="hvm" title="出番を移して乗務した日（出変出）">変</span>' : ''}${marks.has(d) && showOpt('mark') ? '<span class="gm">㊒</span>' : ''}</div><div class="duty">${showOpt('duty') ? Shift.dutyOfficer(d) : ''}${memo && showOpt('mark') ? '<span class="mm" title="メモあり">㋱</span>' : ''}</div>` +
-    `<div class="val${Values.isRevenue(value) && !hideRev ? ' rev' : ''}" style="${vst}${other ? ';visibility:hidden' : ''}">${hideRev ? '' : esc(dayLabel(d, value, p))}</div></div>`;
+    `<div class="val${Values.isRevenue(value) && !hideRev ? ' rev' : ''}" style="${vst}${other || hideBox ? ';visibility:hidden' : ''}">${hideRev ? '' : esc(dayLabel(d, value, p))}</div></div>`;
   return h;
 }
 
@@ -531,7 +533,9 @@ function summaryHtml(s, p) {
   // ボタンは金額の下の行にまとめて並べる（画面の幅で折り返し方が変わらないように）
   r3.push(`<div class="sbtns"><button class="salbtn" data-sal="${s.ym}"><span class="ic">💴</span>給料計算</button><button class="salbtn rvbtn" data-rv="${s.ym}"><span class="ic">📷</span>営収取込</button><a class="salbtn nkbtn" href="${NOKIN_URL}"><span class="ic">${CALC_SVG}</span>納金電卓</a></div>`);
   const rk = kousokuItems(s, p);
-  return `<div class="sum">${row('期間情報', r1)}${row('回数集計', r2)}${rk ? row('拘束集計', rk) : ''}${row('営収集計', r3)}</div>`;
+  // 設定の「表示」で外した集計は出さない（v106）。全部外れたら枠ごと出さない
+  const rows = (showOpt('sp') ? row('期間情報', r1) : '') + (showOpt('sc') ? row('回数集計', r2) : '') + (rk ? row('拘束集計', rk) : '') + (showOpt('ss') ? row('営収集計', r3) : '');
+  return rows ? `<div class="sum">${rows}</div>` : '';
 }
 
 const HOME_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>';
@@ -581,6 +585,7 @@ function showLegend() {
 }
 /** ほかの班の予定を見ている時の集計欄：その班の予定の日数だけ */
 function otherSummaryHtml(ym, p) {
+  if (!showOpt('sp')) return '';   // 設定の「表示」で期間情報を外した時（v106）
   const ps = Shift.periodStart(ym), pe = Shift.periodEnd(ym);
   const total = Shift.shiftDaysInPeriod(ym, p).length, base = Shift.baseLimit(ymM(ym), false);
   return `<div class="sum"><div class="srow"><div class="slabel">期間情報</div><div class="sitems">` +
