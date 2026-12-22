@@ -611,7 +611,7 @@ const Store = {
       noAccident: typeof s.noAccident === 'boolean' ? s.noAccident : def.noAccident,
       meeting: typeof s.meeting === 'boolean' ? s.meeting : def.meeting,
       nikkin: typeof s.nikkin === 'boolean' ? s.nikkin : def.nikkin,
-      hide: (() => { const h = {}; for (const k of ['wx', 'drv', 'duty', 'rev', 'mark', 'sp', 'sc', 'ss']) if (s.hide && s.hide[k] === true) h[k] = true; return h; })()
+      hide: (() => { const h = {}; for (const k of ['wx', 'drv', 'duty', 'rev', 'mark', 'sp', 'sc', 'sk', 'ss']) if (s.hide && s.hide[k] === true) h[k] = true; return h; })()
     };
     const memos = Store.mapFromJson(o && o.memos); for (const k of Object.keys(memos)) if (!memos[k].trim()) delete memos[k];
     const kmap = x => { const k = Store.mapFromJson(x); for (const d of Object.keys(k)) { const m = Kousoku.parse(k[d]); if (m === null) delete k[d]; else k[d] = Kousoku.fmt(m); } return k; };
