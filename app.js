@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v101（2026/12/20）';
+const APP_VERSION = 'v109（2026/12/22）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -398,6 +398,11 @@ function labelColors(d, value, dn) {
   return null;
 }
 const union = (a, b) => new Set([...a, ...b]);
+/** 設定の「表示」：マスに出すもの（wx＝天気予報、drv＝出番班、duty＝当直、rev＝営収の金額、hen＝「変」、mark＝㋱㊒）。初めは全部出す。外したものだけ settings.hide に入れる（v104） */
+const DISP_ITEMS = [['wx', '天気予報'], ['drv', '出番班'], ['duty', '当直'], ['rev', '営収'], ['hen', '<span class="hvm">変</span>'],   // 変はカレンダーと同じ印で見せる（v109）
+  ['mark', '㋱㊒'],   // rev・mark は v105、変を営収から分けたのは v108
+  ['sp', '期間情報'], ['sc', '回数集計'], ['sk', '拘束集計'], ['ss', '営収集計']];   // カレンダーの下の集計。画面と同じ順（v106、拘束集計は v107）
+const showOpt = k => !(data.settings.hide || {})[k];
 
 function cellHtml(d, led, red, marks, today, simple, other) {
   const p = led.pattern, dn = p === DAILY_NIGHT;
@@ -406,15 +411,17 @@ function cellHtml(d, led, red, marks, today, simple, other) {
   // 簡易表示（人に送る用）は「出番か休みか」だけ：出番＝同じ色、休み（休・有給・欠勤・公出消）＝白
   const n = Values.norm(value);
   const work = Values.isRevenue(value) || n === '出' || n === '出変出';
-  const off = n === '休' || n === '休み' || n === '欠勤' || Values.isPaid(value) || n === '公出消';
+  const off = n === '休' || n === '休み' || n === '欠勤' || Values.isPaid(value) || n === '公出消' || Values.isOff(value || '');   // 出変休も休み
   // 出番を移して乗務した日（出番でない日に営収・出）：ラベルが金額に変わっても分かるよう、班（2段目）の横に「変」を付ける（v89。v90 で日付の横から移した：天気が隠れるため）
   const movedMark = !dn && !simple && !other && !otherView() && !isOwnShift(d) && (Values.isRevenue(value) || n === '出');
   const bg = simple
-    ? (dn ? (work ? 'var(--dn-work)' : '#fff') : ((isOwnShift(d) && !off) || work ? Shift.PATTERN_COLORS[ownHann(d)] : '#fff'))
+    ? (dn ? (work ? 'var(--dn-work)' : '#fff')
+      : otherView() ? (Shift.isShiftDay(d, p) ? Shift.PATTERN_COLORS[p] : '#fff')   // ほかの班の予定：その班の出番日だけ色（v102）
+      : ((isOwnShift(d) && !off) || work ? Shift.PATTERN_COLORS[ownHann(d)] : '#fff'))
     : dn ? (labelColors(d, value, true) ? '#fff' : (valueColor(value, true) || '#fff')) :   // 日勤・夜勤も乗務しない日（有給・欠勤・公出消）は白（v88）
       (!otherView() ? ownBg(d, value) : (Shift.isShiftDay(d, p) ? Shift.PATTERN_COLORS[p] : '#fff'));
   const dnCls = ['dn', hol ? 'hol' : '', d === today ? 'td' : '', w === 0 ? 'su' : '', w === 6 ? 'sa' : ''].join(' ');
-  const wx = Weather.data[d]; const wxIcon = wx ? Weather.icon(wx.code) : '';
+  const wx = Weather.data[d]; const wxIcon = wx && showOpt('wx') ? Weather.icon(wx.code) : '';
   // 出変出の日も、ほかの乗務する日と同じ塗りつぶし（v86 で中抜きの枠をやめた。「出変出」のラベルで分かる）
   // 締め日（18日）はマスの上に「締め日」の帯を付ける（v91。前は日付を &lt;18&gt; にしていたが目立たなかった）
   let h = `<div class="cell day${red.has(d) && !simple ? ' red' : ''}${closing ? ' clday' : ''}" data-d="${d}" style="background:${bg}">` +
@@ -422,14 +429,16 @@ function cellHtml(d, led, red, marks, today, simple, other) {
     `<div class="r1"><span class="${dnCls}">${dDay(d)}</span><span class="sp"></span>` +
     (wxIcon ? `<span class="wx">${wxIcon}</span>` : '') + '</div>';
   if (simple) return h + '</div>';   // 金額・有給・欠勤などの文字は出さない
-  const vbg = dn ? 'rgba(255,255,255,.13)' : (valueColor(value, false) || '#fff');
+  const hideRev = !showOpt('rev') && Values.isRevenue(value);   // 営収を出さない設定：金額の欄は空の白にする（v105）
+  const hideBox = !showOpt('rev') && (hideRev || !dayLabel(d, value, p));   // 営収を出さない時は、文字のない入力欄も隠す（ラベルのある日は残す。v106）
+  const vbg = dn ? 'rgba(255,255,255,.13)' : hideRev ? '#fff' : (valueColor(value, false) || '#fff');
   const lc = other ? null : labelColors(d, value, dn);
   const vst = lc ? `background:${lc[0]};color:${lc[1]};font-weight:700` : `background:${vbg}`;
   const memo = other ? '' : (data.memos || {})[d];
   if (other) marks = new Map();
   // ㊒（有給付与日）は乗務の班の後ろに付ける
-  h += `<div class="drv">${Shift.workingDrivers(d)}${movedMark ? '<span class="hvm" title="出番を移して乗務した日（出変出）">変</span>' : ''}${marks.has(d) ? '<span class="gm">㊒</span>' : ''}</div><div class="duty">${Shift.dutyOfficer(d)}${memo ? '<span class="mm" title="メモあり">㋱</span>' : ''}</div>` +
-    `<div class="val${Values.isRevenue(value) ? ' rev' : ''}" style="${vst}${other ? ';visibility:hidden' : ''}">${esc(dayLabel(d, value, p))}</div></div>`;
+  h += `<div class="drv">${showOpt('drv') ? Shift.workingDrivers(d) : ''}${movedMark && showOpt('hen') ? '<span class="hvm" title="出番を移して乗務した日（出変出）">変</span>' : ''}${marks.has(d) && showOpt('mark') ? '<span class="gm">㊒</span>' : ''}</div><div class="duty">${showOpt('duty') ? Shift.dutyOfficer(d) : ''}${memo && showOpt('mark') ? '<span class="mm" title="メモあり">㋱</span>' : ''}</div>` +
+    `<div class="val${Values.isRevenue(value) && !hideRev ? ' rev' : ''}" style="${vst}${other || hideBox ? ';visibility:hidden' : ''}">${hideRev ? '' : esc(dayLabel(d, value, p))}</div></div>`;
   return h;
 }
 
@@ -525,12 +534,15 @@ function summaryHtml(s, p) {
   // ボタンは金額の下の行にまとめて並べる（画面の幅で折り返し方が変わらないように）
   r3.push(`<div class="sbtns"><button class="salbtn" data-sal="${s.ym}"><span class="ic">💴</span>給料計算</button><button class="salbtn rvbtn" data-rv="${s.ym}"><span class="ic">📷</span>営収取込</button><a class="salbtn nkbtn" href="${NOKIN_URL}"><span class="ic">${CALC_SVG}</span>納金電卓</a></div>`);
   const rk = kousokuItems(s, p);
-  return `<div class="sum">${row('期間情報', r1)}${row('回数集計', r2)}${rk ? row('拘束集計', rk) : ''}${row('営収集計', r3)}</div>`;
+  // 設定の「表示」で外した集計は出さない（v106）。全部外れたら枠ごと出さない
+  const rows = (showOpt('sp') ? row('期間情報', r1) : '') + (showOpt('sc') ? row('回数集計', r2) : '') + (rk && showOpt('sk') ? row('拘束集計', rk) : '') + (showOpt('ss') ? row('営収集計', r3) : '');
+  return rows ? `<div class="sum">${rows}</div>` : '';
 }
 
 const HOME_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>';
 function monthInner(ym) {
-  const led = ledger(), p = pattern(), simple = p === DAILY_NIGHT && simpleMode;
+  const led = ledger(), p = pattern(), simple = simpleMode;   // 隔日にも簡易表示（v102）：集計を隠す
+  const cellSimple = simple && p === DAILY_NIGHT;   // マスの中を簡単にするのは日勤・夜勤だけ。隔日はマスの中はそのまま（v103）
   const other = otherView();
   const red = other ? new Set() : union(led.publicDutyDates(ym), led.publicDutyDates(ym + 1));
   const marks = led.allGrantMarks, today = todayIso();
@@ -538,9 +550,9 @@ function monthInner(ym) {
   let g = '';
   for (let i = 0; i < rows * 7; i++) {
     const day = i - offset + 1;
-    g += (day >= 1 && day <= len) ? cellHtml(atDay(ym, day), led, red, marks, today, simple, other) : '<div class="cell"></div>';
+    g += (day >= 1 && day <= len) ? cellHtml(atDay(ym, day), led, red, marks, today, cellSimple, other) : '<div class="cell"></div>';
   }
-  const grid = `<div class="grid${simple ? ' simple' : ''}">${g}</div>`;
+  const grid = `<div class="grid${cellSimple ? ' simple' : ''}">${g}</div>`;
   return (ym === ymNow()
     ? `<div class="nowbox"><div class="mtitle now">${ymJp(ym)}<span class="nowtag">今月</span></div>${grid}</div>`
     : `<div class="monbox"><div class="mtitle other">${ymJp(ym)}<button class="homebtn" data-home aria-label="今月へ戻る">${HOME_SVG}</button></div>${grid}</div>`) +
@@ -574,6 +586,7 @@ function showLegend() {
 }
 /** ほかの班の予定を見ている時の集計欄：その班の予定の日数だけ */
 function otherSummaryHtml(ym, p) {
+  if (!showOpt('sp')) return '';   // 設定の「表示」で期間情報を外した時（v106）
   const ps = Shift.periodStart(ym), pe = Shift.periodEnd(ym);
   const total = Shift.shiftDaysInPeriod(ym, p).length, base = Shift.baseLimit(ymM(ym), false);
   return `<div class="sum"><div class="srow"><div class="slabel">期間情報</div><div class="sitems">` +
@@ -867,7 +880,7 @@ window.addEventListener('scroll', () => {
 function renderHeader() {
   const p = pattern(), dn = p === DAILY_NIGHT;
   const pb = $('#patBtn'); pb.textContent = `${Shift.PATTERN_LABELS[p] || p} ▼`; pb.style.background = Shift.PATTERN_COLORS[p] || '#fff';
-  const sw = $('#modeSw'); sw.hidden = !dn;
+  const sw = $('#modeSw'); sw.hidden = false;   // 隔日でも詳細／簡易を切り替える（v102）
   // 自分の班以外を表示している時は、予定を見ているだけだと分かる帯を出す
   let band = $('#viewBand');
   const vm = viewMode();
@@ -1730,6 +1743,11 @@ function renderSetting() {
       <div id="rpState" style="font-weight:700"></div>
       <div class="hrow"><button class="btn" id="rpSet"></button><button class="btn line" id="rpDel">消す</button></div>
     </div>
+    <div class="card"><h2>👁 表示</h2>
+      <div style="font-size:14px">カレンダーのマスに出すものを選びます。チェックを外すと表示されません。</div>
+      <label class="disp all"><input type="checkbox" id="dispAll">全て</label>
+      ${DISP_ITEMS.map(([k, t]) => `<label class="disp"><input type="checkbox" data-disp="${k}" ${showOpt(k) ? 'checked' : ''}>${t}</label>`).join('')}
+    </div>
     <div class="card"><h2>🌤 天気</h2>
       <div style="font-size:14px">Open-Meteo（気象庁モデル優先）。予報は8時間ごとに自動更新、過去は実際の天気を表示します。地点：中央区役所付近</div>
       <div><button class="btn line" id="wxBtn"></button></div>
@@ -1755,6 +1773,15 @@ function renderSetting() {
   v.querySelector('#hire').addEventListener('change', e => { const d = parseDate(e.target.value); if (d) { update(Object.assign({}, data, { hireDate: d })); renderSetting(); } });
   const hc = v.querySelector('#hireClr'); if (hc) hc.onclick = () => { update(Object.assign({}, data, { hireDate: null })); renderSetting(); };
   bindHannCard(v);
+  // 「全て」：全部に入っていればチェック、一部だけなら「－」（v109）
+  const dAll = v.querySelector('#dispAll'), dBoxes = [...v.querySelectorAll('[data-disp]')];
+  const syncAll = () => { const n = dBoxes.filter(c => c.checked).length; dAll.checked = n === dBoxes.length; dAll.indeterminate = n > 0 && n < dBoxes.length; };
+  syncAll();
+  dBoxes.forEach(c => c.addEventListener('change', () => { syncAll(); updateSettings(st => Object.assign(st, { hide: Object.assign({}, st.hide, { [c.dataset.disp]: !c.checked }) })); }));
+  dAll.addEventListener('change', () => {
+    const on = dAll.checked; dBoxes.forEach(c => { c.checked = on; }); syncAll();
+    updateSettings(st => Object.assign(st, { hide: on ? {} : Object.fromEntries(DISP_ITEMS.map(([k]) => [k, true])) }));
+  });
   const br = v.querySelector('#betaReload');
   if (br) br.onclick = () => confirmDialog('本番のデータで入れ直しますか？', '試験版で入れたデータは消えて、本番のカレンダーと同じになります。本番のデータは変わりません。', '入れ直す', () => {
     const t = lsGet('deban_data');

@@ -588,7 +588,8 @@ const Store = {
         hannHistory: d.settings.hannHistory || null,   // 自分の班の履歴（異動した日から使う班）
         pensionHistory: Store.pensionToJson(d.settings.pensionHistory),
         pensionConfirmed: d.settings.pensionConfirmed.slice().sort(),
-        noAccident: d.settings.noAccident, meeting: d.settings.meeting, nikkin: d.settings.nikkin
+        noAccident: d.settings.noAccident, meeting: d.settings.meeting, nikkin: d.settings.nikkin,
+        hide: d.settings.hide || {}   // 設定の「表示」で外したもの（v104）
       }
     };
   },
@@ -609,7 +610,8 @@ const Store = {
       pensionConfirmed: Array.isArray(s.pensionConfirmed) ? s.pensionConfirmed.map(Number).filter(Number.isFinite) : [],
       noAccident: typeof s.noAccident === 'boolean' ? s.noAccident : def.noAccident,
       meeting: typeof s.meeting === 'boolean' ? s.meeting : def.meeting,
-      nikkin: typeof s.nikkin === 'boolean' ? s.nikkin : def.nikkin
+      nikkin: typeof s.nikkin === 'boolean' ? s.nikkin : def.nikkin,
+      hide: (() => { const h = {}; for (const k of ['wx', 'drv', 'duty', 'rev', 'hen', 'mark', 'sp', 'sc', 'sk', 'ss']) if (s.hide && s.hide[k] === true) h[k] = true; return h; })()
     };
     const memos = Store.mapFromJson(o && o.memos); for (const k of Object.keys(memos)) if (!memos[k].trim()) delete memos[k];
     const kmap = x => { const k = Store.mapFromJson(x); for (const d of Object.keys(k)) { const m = Kousoku.parse(k[d]); if (m === null) delete k[d]; else k[d] = Kousoku.fmt(m); } return k; };
