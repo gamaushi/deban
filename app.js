@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v110（2026/12/28）';
+const APP_VERSION = 'v111（2026/12/28）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -1283,7 +1283,7 @@ function renderSalary() {
     let src = salaryInput;
     if (!src) { const next = ymNow() + 1; const m = ymM(next); src = { year: ymY(next), month: m, uriage: 0, koushutsu: 0, jyoumusu: 0, yuukyu: 0, noAbsence: true, sekinin: !(m === 1 || m === 5), dailyNight: false }; }
     salaryState = { src, uriage: String(src.uriage), koushutsu: String(src.koushutsu), jyoumusu: String(src.jyoumusu), yuukyu: String(src.yuukyu),
-      noAbsence: src.noAbsence, payYm: YM(src.year, src.month), sekinin: src.sekinin };
+      payYm: YM(src.year, src.month), sekinin: src.sekinin };
   }
   const st = salaryState, dn = st.src.dailyNight, sekHi = dn ? 22 : 11, sekLo = dn ? 20 : 10;
   const numField = (id, label) => `<div class="field"><label for="${id}">${label}</label><input id="${id}" class="inp" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="${esc(st[id])}"></div>`;
@@ -1305,7 +1305,7 @@ function renderSalary() {
       <div class="note">※責任出番を超えた分の営収（65%が公出手当）</div>
       ${numField('jyoumusu', dn ? '乗務数' : '乗務数（公出除く）')}
       ${numField('yuukyu', '有給（出番）')}
-      ${tg('noAbsence', '欠勤なし（精勤手当）', st.noAbsence)}
+      ${tg('noAbsence', '欠勤なし（精勤手当）', true)}
       ${tg('noAccident', '事故なし（無事故手当）', data.settings.noAccident)}
       ${tg('meeting', '明け集 出席・先月（教育手当）', data.settings.meeting)}
       <div class="pen" id="penSec"></div>
@@ -1336,7 +1336,11 @@ function renderSalary() {
     const b = e.target.closest('[data-kbn]'); if (!b) return;
     updateSettings(s => Object.assign(s, { nikkin: b.dataset.kbn === '1' })); renderSalaryDynamic();
   });
-  v.querySelector('#noAbsence').addEventListener('change', e => { st.noAbsence = e.target.checked; renderSalaryDynamic(); });
+  v.querySelector('#noAbsence').addEventListener('change', e => {
+    // 手で直した分はこの画面の中だけ
+    st.absOverride = e.target.checked;
+    renderSalaryDynamic();
+  });
   v.querySelector('#noAccident').addEventListener('change', e => {
     // 責任出番に届いている時は普段の設定として保存。届いていない時はこの画面の中だけの変更にする
     if (salaryCleared()) updateSettings(s => Object.assign(s, { noAccident: e.target.checked }));
@@ -1373,14 +1377,19 @@ function renderSalaryDynamic() {
   const pension = Pension.entryFor(s.pensionHistory, st.payYm);
   const needReview = Pension.needsReview(s.pensionHistory, st.payYm, s.pensionConfirmed);
   const kind = salaryKind();
-  // 責任出番に届かない月は「事故なし」を外す。ただし手でチェックを入れ直せば無事故手当を付ける
+  // 責任出番に届かない月は「欠勤なし」「事故なし」を外す（届けば付く）。手でチェックを直せばそちらを使う。
+  // 乗務数などを変えて届く・届かないが入れ替わったら、手で直した分は取り消して決まりどおりに戻す
   const cleared = salaryCleared();
+  if (st.wasCleared !== cleared) { st.wasCleared = cleared; st.absOverride = st.accOverride = null; }
   const noAccident = cleared ? s.noAccident : st.accOverride === true;
+  const noAbsence = st.absOverride == null ? cleared : st.absOverride;
   const r = Salary.calc({ year: ymY(st.payYm), month: ymM(st.payYm), kind, uriage: num(st.uriage), koushutsu: num(st.koushutsu),
-    jyoumusu: num(st.jyoumusu), yuukyu: num(st.yuukyu), noAbsence: st.noAbsence, noAccident, meeting: s.meeting,
+    jyoumusu: num(st.jyoumusu), yuukyu: num(st.yuukyu), noAbsence, noAccident, meeting: s.meeting,
     hyoujyun: pension ? pension.hyoujyun : 0, sekinin: st.sekinin });
   const w = r.main, minU = Salary.minUriage(r.isNewWage, st.sekinin);
   v.querySelector('#noAccident').checked = noAccident;
+  v.querySelector('#noAbsence').checked = noAbsence;
+  const lost = [!noAbsence && '精勤', !noAccident && '無事故'].filter(Boolean).join('・');   // 責任出番に届かず付かない手当
   const badge = (t, bg, fg) => `<span class="badge" style="background:${bg};color:${fg}">${t}</span>`;
   const irow = (l, val) => `<div class="irow"><span>${l}</span><b>${val}</b></div>`;
   const d = r.diff, col = d > 0 ? '#2F855A' : d < 0 ? '#C53030' : 'gray', sg = d >= 0 ? '+' : '-';
@@ -1393,7 +1402,7 @@ function renderSalaryDynamic() {
     badge(r.isNewWage ? '新賃金適用' : '旧賃金適用', r.isNewWage ? '#E7F7ED' : '#E8F3FC', r.isNewWage ? '#1F8A4C' : 'var(--blue)') + '</div>' +
     (r.note ? `<div style="color:#C53030;font-weight:700">${r.note}</div>` : '') +
     irow('本給・深夜手当・時間外手当', yen(w.honkyu) + '円') + irow('精勤手当', yen(w.seikin) + '円') + irow('無事故手当', yen(w.mujiko) + '円') +
-    (!cleared && !noAccident ? `<div class="note">※責任出番（${Salary.sekininCount({ kind, sekinin: st.sekinin })}出番）に届いていないため、無事故手当は付きません（乗務数＋有給で判定）</div>` : '') +
+    (!cleared && lost ? `<div class="note">※責任出番（${Salary.sekininCount({ kind, sekinin: st.sekinin })}出番）に届いていないため、${lost}手当は付きません（乗務数＋有給で判定）</div>` : '') +
     irow('通勤手当', yen(w.tsukin) + '円') +
     (num(st.uriage) < minU ? `<div class="note">※営業収入が${yen(minU)}円に届いていないため、精勤・無事故・通勤手当は付きません</div>` : '') +
     irow('教育手当', yen(w.kyouiku) + '円') + irow('公出手当（65%）', yen(w.koushutsuTeate) + '円') +
