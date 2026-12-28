@@ -546,7 +546,7 @@ const Pension = {
 };
 
 // ===== 保存データ（Repository.kt と同じJSON形式）=====
-const DEFAULT_SETTINGS = () => ({ pattern: '1', hann: '1', hannHistory: null, pensionHistory: [], pensionConfirmed: [], noAccident: true, meeting: true, nikkin: true });
+const DEFAULT_SETTINGS = () => ({ pattern: '1', hann: '1', hannHistory: null, pensionHistory: [], pensionConfirmed: [], meeting: true, nikkin: true });
 const Store = {
   pensionToJson: list => list.slice().sort((a, b) => a.from - b.from).map(e => {
     const o = { from: ymStr(e.from), hyoujyun: e.hyoujyun }; if (e.premium != null) o.premium = e.premium; return o;
@@ -590,7 +590,7 @@ const Store = {
         hannHistory: d.settings.hannHistory || null,   // 自分の班の履歴（異動した日から使う班）
         pensionHistory: Store.pensionToJson(d.settings.pensionHistory),
         pensionConfirmed: d.settings.pensionConfirmed.slice().sort(),
-        noAccident: d.settings.noAccident, meeting: d.settings.meeting, nikkin: d.settings.nikkin,
+        meeting: d.settings.meeting, nikkin: d.settings.nikkin,
         hide: d.settings.hide || {}   // 設定の「表示」で外したもの（v104）
       }
     };
@@ -610,7 +610,6 @@ const Store = {
         return old > 0 ? [{ from: YM(2000, 1), hyoujyun: old, premium: null }] : [];
       })(),
       pensionConfirmed: Array.isArray(s.pensionConfirmed) ? s.pensionConfirmed.map(Number).filter(Number.isFinite) : [],
-      noAccident: typeof s.noAccident === 'boolean' ? s.noAccident : def.noAccident,
       meeting: typeof s.meeting === 'boolean' ? s.meeting : def.meeting,
       nikkin: typeof s.nikkin === 'boolean' ? s.nikkin : def.nikkin,
       hide: (() => { const h = {}; for (const k of ['wx', 'drv', 'duty', 'rev', 'hen', 'mark', 'sp', 'sc', 'sk', 'ss']) if (s.hide && s.hide[k] === true) h[k] = true; return h; })()

@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v112（2026/12/28）';
+const APP_VERSION = 'v113（2026/12/28）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -1306,7 +1306,7 @@ function renderSalary() {
       ${numField('jyoumusu', dn ? '乗務数' : '乗務数（公出除く）')}
       ${numField('yuukyu', '有給（出番）')}
       ${tg('noAbsence', '欠勤なし（精勤手当）', true)}
-      ${tg('noAccident', '事故なし（無事故手当）', data.settings.noAccident)}
+      ${tg('noAccident', '事故なし（無事故手当）', true)}
       <div class="note" id="lowNote" hidden></div>
       ${tg('meeting', '明け集 出席・先月（教育手当）', data.settings.meeting)}
       <div class="pen" id="penSec"></div>
@@ -1342,12 +1342,7 @@ function renderSalary() {
     st.absOverride = e.target.checked;
     renderSalaryDynamic();
   });
-  v.querySelector('#noAccident').addEventListener('change', e => {
-    // 責任出番に届いている時は普段の設定として保存。届いていない時はこの画面の中だけの変更にする
-    if (salaryCleared()) updateSettings(s => Object.assign(s, { noAccident: e.target.checked }));
-    else st.accOverride = e.target.checked;
-    renderSalaryDynamic();
-  });
+  v.querySelector('#noAccident').addEventListener('change', e => { st.accOverride = e.target.checked; renderSalaryDynamic(); });   // こちらも保存しない（v113）
   v.querySelector('#meeting').addEventListener('change', e => { updateSettings(s => Object.assign(s, { meeting: e.target.checked })); renderSalaryDynamic(); });
   v.querySelectorAll('[data-rt]').forEach(b => b.addEventListener('click', () => rateTable(b.dataset.rt)));
   function changeMonth(delta) { st.payYm += delta; const m = ymM(st.payYm); st.sekinin = !(m === 1 || m === 5); renderSalaryDynamic(); }
@@ -1381,15 +1376,16 @@ function renderSalaryDynamic() {
   // 責任出番に届かない月は「欠勤なし」「事故なし」を外す（届けば付く）。手でチェックを直せばそちらを使う。
   // 乗務数などを変えて届く・届かないが入れ替わったら、手で直した分は取り消して決まりどおりに戻す
   const cleared = salaryCleared();
-  if (st.wasCleared !== cleared) { st.wasCleared = cleared; st.absOverride = st.accOverride = null; }
-  const noAccident = cleared ? s.noAccident : st.accOverride === true;
+  const minU = Salary.minUriage(Salary.isNewWage(ymY(st.payYm), ymM(st.payYm)), st.sekinin), low = num(st.uriage) < minU;
+  const judge = cleared + '/' + low;   // 責任出番に届いているか・営業収入が下限より少ないか
+  if (st.judge !== judge) { st.judge = judge; st.absOverride = st.accOverride = null; }
+  const noAccident = st.accOverride == null ? cleared : st.accOverride;
   const noAbsence = st.absOverride == null ? cleared : st.absOverride;
   const r = Salary.calc({ year: ymY(st.payYm), month: ymM(st.payYm), kind, uriage: num(st.uriage), koushutsu: num(st.koushutsu),
     jyoumusu: num(st.jyoumusu), yuukyu: num(st.yuukyu), noAbsence, noAccident, meeting: s.meeting,
     hyoujyun: pension ? pension.hyoujyun : 0, sekinin: st.sekinin });
-  const w = r.main, minU = Salary.minUriage(r.isNewWage, st.sekinin);
-  // 営業収入が下限より少ない時は手当が付かないので、スイッチも外して押せなくする（保存した設定は変えない。下限に届けば戻る）
-  const low = num(st.uriage) < minU;
+  const w = r.main;
+  // 営業収入が下限より少ない時は手当が付かないので、スイッチも外して押せなくする（下限に届けば戻る）
   for (const [id, on] of [['noAccident', noAccident], ['noAbsence', noAbsence]]) {
     const t = v.querySelector('#' + id); t.checked = on && !low; t.disabled = low; t.closest('.frow').style.opacity = low ? '.5' : '';
   }
