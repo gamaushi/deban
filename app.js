@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v111（2026/12/28）';
+const APP_VERSION = 'v112（2026/12/28）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -1307,6 +1307,7 @@ function renderSalary() {
       ${numField('yuukyu', '有給（出番）')}
       ${tg('noAbsence', '欠勤なし（精勤手当）', true)}
       ${tg('noAccident', '事故なし（無事故手当）', data.settings.noAccident)}
+      <div class="note" id="lowNote" hidden></div>
       ${tg('meeting', '明け集 出席・先月（教育手当）', data.settings.meeting)}
       <div class="pen" id="penSec"></div>
     </div>
@@ -1387,8 +1388,13 @@ function renderSalaryDynamic() {
     jyoumusu: num(st.jyoumusu), yuukyu: num(st.yuukyu), noAbsence, noAccident, meeting: s.meeting,
     hyoujyun: pension ? pension.hyoujyun : 0, sekinin: st.sekinin });
   const w = r.main, minU = Salary.minUriage(r.isNewWage, st.sekinin);
-  v.querySelector('#noAccident').checked = noAccident;
-  v.querySelector('#noAbsence').checked = noAbsence;
+  // 営業収入が下限より少ない時は手当が付かないので、スイッチも外して押せなくする（保存した設定は変えない。下限に届けば戻る）
+  const low = num(st.uriage) < minU;
+  for (const [id, on] of [['noAccident', noAccident], ['noAbsence', noAbsence]]) {
+    const t = v.querySelector('#' + id); t.checked = on && !low; t.disabled = low; t.closest('.frow').style.opacity = low ? '.5' : '';
+  }
+  const ln = v.querySelector('#lowNote'); ln.hidden = !low;
+  ln.textContent = `※営業収入が${yen(minU)}円に届いていないため、精勤・無事故・通勤手当は付きません`;
   const lost = [!noAbsence && '精勤', !noAccident && '無事故'].filter(Boolean).join('・');   // 責任出番に届かず付かない手当
   const badge = (t, bg, fg) => `<span class="badge" style="background:${bg};color:${fg}">${t}</span>`;
   const irow = (l, val) => `<div class="irow"><span>${l}</span><b>${val}</b></div>`;
@@ -1404,7 +1410,7 @@ function renderSalaryDynamic() {
     irow('本給・深夜手当・時間外手当', yen(w.honkyu) + '円') + irow('精勤手当', yen(w.seikin) + '円') + irow('無事故手当', yen(w.mujiko) + '円') +
     (!cleared && lost ? `<div class="note">※責任出番（${Salary.sekininCount({ kind, sekinin: st.sekinin })}出番）に届いていないため、${lost}手当は付きません（乗務数＋有給で判定）</div>` : '') +
     irow('通勤手当', yen(w.tsukin) + '円') +
-    (num(st.uriage) < minU ? `<div class="note">※営業収入が${yen(minU)}円に届いていないため、精勤・無事故・通勤手当は付きません</div>` : '') +
+    (low ? `<div class="note">※営業収入が${yen(minU)}円に届いていないため、精勤・無事故・通勤手当は付きません</div>` : '') +
     irow('教育手当', yen(w.kyouiku) + '円') + irow('公出手当（65%）', yen(w.koushutsuTeate) + '円') +
     irow('有給手当', yen(w.yuukyuTeate) + '円') + irow('歩率（手当除く）', w.rate.toFixed(2) + '%') +
     `<div class="total"><span>総支給額</span><span class="n">${yen(w.total)}円</span></div>` +
