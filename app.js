@@ -6,7 +6,7 @@ const yen = v => Math.round(v).toLocaleString('ja-JP');
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const jpDate = d => `${dYear(d)}年${dMonth(d)}月${dDay(d)}日`;
 // アプリの版（設定画面の右上に出す）。更新するときは sw.js の VERSION と同じ番号にし、日付も直す
-const APP_VERSION = 'v109（2026/12/22）';
+const APP_VERSION = 'v110（2026/12/28）';
 const ymJp = ym => `${ymY(ym)}年${ymM(ym)}月`;
 
 // ===== 保存（端末内 localStorage。Android版と同じJSON形式） =====
@@ -1251,6 +1251,7 @@ function showView(view) {
   $('#calView').hidden = view !== 'cal';
   $('#salaryView').hidden = view !== 'salary';
   $('#settingView').hidden = view !== 'setting';
+  if (view !== 'salary') salaryState = null;
   if (view === 'salary') { salaryState = null; renderSalary(); window.scrollTo(0, 0); }
   else if (view === 'setting') { renderSetting(); window.scrollTo(0, 0); }
   else { refreshAll(); window.scrollTo(0, savedScroll); }
@@ -1262,7 +1263,10 @@ window.addEventListener('popstate', () => {
   if (dialogBack) { const f = dialogBack; dialogBack = null; f(); return; }
   document.querySelectorAll('.ov').forEach(o => o.remove());
   const h = location.hash.slice(1);
-  showView(h === 'salary' || h === 'setting' ? h : 'cal');
+  // 給料計算の「入力内容」と「計算結果」の行き来。入れた数字は消さない
+  if ((h === 'salary' || h === 'salary-result') && currentView() === 'salary' && salaryState) { salaryStep(h === 'salary-result'); return; }
+  if (h === 'salary-result') history.replaceState({ v: 'salary' }, '', '#salary');
+  showView(h === 'salary-result' ? 'salary' : h === 'salary' || h === 'setting' ? h : 'cal');
 });
 function back() { if (history.state && history.state.v) history.back(); else { history.replaceState(null, '', location.pathname); showView('cal'); } }
 function rerenderView() { const v = currentView(); if (v === 'salary') renderSalaryDynamic(); else if (v === 'setting') renderSetting(); }
@@ -1284,9 +1288,11 @@ function renderSalary() {
   const st = salaryState, dn = st.src.dailyNight, sekHi = dn ? 22 : 11, sekLo = dn ? 20 : 10;
   const numField = (id, label) => `<div class="field"><label for="${id}">${label}</label><input id="${id}" class="inp" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="${esc(st[id])}"></div>`;
   const tg = (id, label, on) => `<label class="frow"><span class="lbl">${label}</span><input type="checkbox" class="tg" id="${id}" ${on ? 'checked' : ''}></label>`;
-  v.innerHTML = `<div class="vbar"><button class="back" aria-label="戻る">←</button>給料明細書</div>
-  <div class="vbody">
+  v.innerHTML = `<div class="vbar"><button class="back" aria-label="戻る">←</button><span id="salTitle"></span></div>
+  <div class="vbody" id="salOut" hidden>
     <div class="card" id="salResult"></div>
+  </div>
+  <div class="vbody" id="salIn">
     <div class="card">
       <h2>入力内容</h2>
       <div class="sub">カレンダーの集計値が入っています。必要なら直してください。</div>
@@ -1310,9 +1316,18 @@ function renderSalary() {
       ＊ 新賃金は2026年7月分から適用
     </div>
     <div class="hrow">${dn ? '<button class="btn line" data-rt="nikkin">日勤歩率表</button><button class="btn line" data-rt="yakin">夜勤歩率表</button>' : '<button class="btn line" data-rt="kakujitsu">歩率表</button>'}</div>
-  </div>`;
+  </div>
+  <div class="salbar${BETA ? ' beta' : ''}"><button class="btn" id="salGo">計算する</button><button class="btn line" id="salFix" hidden>← 入力内容を直す</button></div>`;
   v.querySelector('.back').onclick = back;
+  // 「計算する」で結果の画面へ。戻るジェスチャーでも入力内容に戻れるよう履歴を積む
+  v.querySelector('#salGo').onclick = () => {
+    if (document.activeElement) document.activeElement.blur();
+    history.pushState({ v: 'salary-result' }, '', '#salary-result'); salaryStep(true);
+  };
+  v.querySelector('#salFix').onclick = back;
   for (const id of ['uriage', 'koushutsu', 'jyoumusu', 'yuukyu']) v.querySelector('#' + id).addEventListener('input', e => { st[id] = e.target.value; renderSalaryDynamic(); });
+  // キーボードの ✓（Enter）はキーボードを閉じるだけ
+  v.querySelectorAll('.inp').forEach(x => x.addEventListener('keydown', e => { if (e.key === 'Enter') x.blur(); }));
   v.querySelector('#pm').onclick = () => changeMonth(-1);
   v.querySelector('#nm').onclick = () => changeMonth(1);
   v.querySelectorAll('input[name=sek]').forEach(r => r.addEventListener('change', () => { st.sekinin = r.value === '1'; renderSalaryDynamic(); }));
@@ -1331,9 +1346,21 @@ function renderSalary() {
   v.querySelector('#meeting').addEventListener('change', e => { updateSettings(s => Object.assign(s, { meeting: e.target.checked })); renderSalaryDynamic(); });
   v.querySelectorAll('[data-rt]').forEach(b => b.addEventListener('click', () => rateTable(b.dataset.rt)));
   function changeMonth(delta) { st.payYm += delta; const m = ymM(st.payYm); st.sekinin = !(m === 1 || m === 5); renderSalaryDynamic(); }
+  salaryStep(false);
   renderSalaryDynamic();
 }
-function salaryNum(x) { const n = parseInt(String(x).replace(/,/g, '').trim(), 10); return Number.isFinite(n) ? n : 0; }
+/** 入力内容（false）と計算結果（true）の画面を切り替える */
+function salaryStep(result) {
+  const v = $('#salaryView'), st = salaryState;
+  if (result) st.inScroll = window.scrollY;
+  v.querySelector('#salIn').hidden = result; v.querySelector('#salOut').hidden = !result;
+  v.querySelector('#salGo').hidden = result; v.querySelector('#salFix').hidden = !result;
+  v.querySelector('#salTitle').textContent = result ? '給料明細書' : '給料計算';
+  if (result) renderSalaryDynamic();
+  window.scrollTo(0, result ? 0 : st.inScroll || 0);
+}
+/** 入力欄の数字。全角の数字やカンマもそのまま読む */
+function salaryNum(x) { const n = parseInt(String(x).normalize('NFKC').replace(/[,、\s]/g, ''), 10); return Number.isFinite(n) ? n : 0; }
 /** 責任出番をクリアしているか（乗務数＋有給） */
 function salaryCleared() {
   const st = salaryState;
@@ -1342,7 +1369,7 @@ function salaryCleared() {
 function renderSalaryDynamic() {
   const v = $('#salaryView'); if (v.hidden || !salaryState) return;
   const st = salaryState, s = data.settings, dn = st.src.dailyNight;
-  const num = x => { const n = parseInt(String(x).replace(/,/g, '').trim(), 10); return Number.isFinite(n) ? n : 0; };
+  const num = salaryNum;
   const pension = Pension.entryFor(s.pensionHistory, st.payYm);
   const needReview = Pension.needsReview(s.pensionHistory, st.payYm, s.pensionConfirmed);
   const kind = salaryKind();
@@ -1352,7 +1379,7 @@ function renderSalaryDynamic() {
   const r = Salary.calc({ year: ymY(st.payYm), month: ymM(st.payYm), kind, uriage: num(st.uriage), koushutsu: num(st.koushutsu),
     jyoumusu: num(st.jyoumusu), yuukyu: num(st.yuukyu), noAbsence: st.noAbsence, noAccident, meeting: s.meeting,
     hyoujyun: pension ? pension.hyoujyun : 0, sekinin: st.sekinin });
-  const w = r.main;
+  const w = r.main, minU = Salary.minUriage(r.isNewWage, st.sekinin);
   v.querySelector('#noAccident').checked = noAccident;
   const badge = (t, bg, fg) => `<span class="badge" style="background:${bg};color:${fg}">${t}</span>`;
   const irow = (l, val) => `<div class="irow"><span>${l}</span><b>${val}</b></div>`;
@@ -1367,7 +1394,9 @@ function renderSalaryDynamic() {
     (r.note ? `<div style="color:#C53030;font-weight:700">${r.note}</div>` : '') +
     irow('本給・深夜手当・時間外手当', yen(w.honkyu) + '円') + irow('精勤手当', yen(w.seikin) + '円') + irow('無事故手当', yen(w.mujiko) + '円') +
     (!cleared && !noAccident ? `<div class="note">※責任出番（${Salary.sekininCount({ kind, sekinin: st.sekinin })}出番）に届いていないため、無事故手当は付きません（乗務数＋有給で判定）</div>` : '') +
-    irow('通勤手当', yen(w.tsukin) + '円') + irow('教育手当', yen(w.kyouiku) + '円') + irow('公出手当（65%）', yen(w.koushutsuTeate) + '円') +
+    irow('通勤手当', yen(w.tsukin) + '円') +
+    (num(st.uriage) < minU ? `<div class="note">※営業収入が${yen(minU)}円に届いていないため、精勤・無事故・通勤手当は付きません</div>` : '') +
+    irow('教育手当', yen(w.kyouiku) + '円') + irow('公出手当（65%）', yen(w.koushutsuTeate) + '円') +
     irow('有給手当', yen(w.yuukyuTeate) + '円') + irow('歩率（手当除く）', w.rate.toFixed(2) + '%') +
     `<div class="total"><span>総支給額</span><span class="n">${yen(w.total)}円</span></div>` +
     `<div class="diff"><span>${r.isNewWage ? '旧賃金' : '新賃金'}との差額</span><b style="color:${col}">${sg}${yen(Math.abs(d))}円（${sg}${r.diffPct.toFixed(2)}%）</b></div>`;

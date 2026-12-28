@@ -483,9 +483,11 @@ const Salary = {
   /** 責任出番をクリアしたか（乗務数＋有給） */
   sekininCleared: p => (p.jyoumusu + p.yuukyu) >= Salary.sekininCount(p),
   tsukin: p => Math.min(p.jyoumusu * (p.kind === 'kakujitsu' ? 500 : 250), p.sekinin ? 5500 : 5000),
+  /** 精勤・無事故・通勤手当が付く営業収入の下限 */
+  minUriage: (isNew, sekinin) => isNew ? (sekinin ? 379500 : 345000) : (sekinin ? 330000 : 300000),
   wage(p, isNew) {
     const rate = isNew ? Salary.newRate(p.kind, p.uriage) : Salary.oldRate(p.kind, p.uriage, p.sekinin);
-    const ok = p.uriage >= (isNew ? (p.sekinin ? 379500 : 345000) : (p.sekinin ? 330000 : 300000));
+    const ok = p.uriage >= Salary.minUriage(isNew, p.sekinin);
     const w = {
       honkyu: Salary.round(p.uriage * rate / 100),
       seikin: ok && p.noAbsence ? 10000 : 0,
